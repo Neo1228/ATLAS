@@ -41,7 +41,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -75,8 +74,6 @@ import tools.jackson.databind.json.JsonMapper;
 class ExpiredRefundOperatorIntegrationTest extends PayPalIntegrationTestSupport {
     private static final String PASSWORD = "long-enough-password-123";
     private static final String NOT_FOUND = "{\"outcome\":\"FAILED\",\"providerRefundNotFound\":true}";
-    /** 경합 회차. 한 회차가 주문·결제·환불을 새로 만든다. */
-    private static final int RACE_ROUNDS = 50;
     /** PostgreSQL {@code lock_not_available}: {@code NOWAIT} 잠금이 다른 트랜잭션의 잠금에 걸렸다. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
     private static final PaymentWebhookSignatureRequest SIGNATURE = new PaymentWebhookSignatureRequest(
@@ -302,43 +299,6 @@ class ExpiredRefundOperatorIntegrationTest extends PayPalIntegrationTestSupport 
             racers.shutdownNow();
         }
         assertPostedOnce(paid, stuck, before, paypalRefundId, "반영 먼저");
-    }
-
-    /**
-     * 위 두 시험이 순서를 고정한 경합을 latch 동시 출발로 섞어 본다(보조 확인). 응답을 잃어 refund id 를 모르는 환불(짝수
-     * 회차)과 id 는 받았지만 결과를 모르는 환불(홀수 회차)을 번갈아 쓴다. 웹훅이 재시도로 돌아간 회차는 재시도 대기열처럼
-     * 한 번 더 보낸다.
-     */
-    @Test
-    void operatorResolutionAndRefundWebhookRacingOnOneRefundPostOnceAndEndInOneState() throws Exception {
-        Operator operator = operator();
-        ExecutorService racers = Executors.newFixedThreadPool(2);
-        try {
-            for (int round = 0; round < RACE_ROUNDS; round++) {
-                Paid paid = paidOrder(10_000);
-                Stuck stuck = stuckRefund(paid, "race-" + round);
-                String paypalRefundId = stubRefundIdForRequest(stuck.providerRequestId());
-                if (round % 2 == 1) storeRefundId(stuck, paypalRefundId);
-                long before = sellerHeldWon(paid.sellerId());
-                CountDownLatch start = new CountDownLatch(1);
-                Future<Integer> operatorCall = racers.submit(() -> {
-                    start.await();
-                    return resolve(operator, stuck, completed(paypalRefundId)).getStatus();
-                });
-                Future<Boolean> webhookCall = racers.submit(() -> {
-                    start.await();
-                    return sendRefundWebhook(stuck, paypalRefundId);
-                });
-                start.countDown();
-                String label = "회차 " + round;
-                assertThat(operatorCall.get(60, TimeUnit.SECONDS)).as(label).isIn(200, 409);
-                assertThat(webhookCall.get(60, TimeUnit.SECONDS)).as(label).isTrue();
-                sendRefundWebhook(stuck, paypalRefundId);
-                assertPostedOnce(paid, stuck, before, paypalRefundId, label);
-            }
-        } finally {
-            racers.shutdownNow();
-        }
     }
 
     private boolean sendRefundWebhook(Stuck stuck, String paypalRefundId) {

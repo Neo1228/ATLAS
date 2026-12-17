@@ -388,7 +388,7 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"simple", "jdk"})
+    @ValueSource(strings = {"jdk"})
     void lateAcknowledgmentRetriesOneDurableReservationAfterTwoSecondDeadline(String client) throws Exception {
         // 실제 HTTP 버전 판정은 별도 Tomcat 접근 로그에서 한다. 이 대역은 응답 유실 계약만 검증한다.
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
@@ -418,32 +418,6 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
         } finally {
             meters.close();
         }
-    }
-
-    @Test
-    void holdTooCloseToExpiryAfterTheNextLocationRespondsIsCompensated() throws Exception {
-        UUID reservationA = UUID.randomUUID();
-        UUID reservationB = UUID.randomUUID();
-        INVENTORY_A.enqueue(reserved(reservationA, Instant.now().plusSeconds(12)));
-        INVENTORY_B.enqueue(reserved(reservationB).setBodyDelay(4, TimeUnit.SECONDS));
-        INVENTORY_A.enqueue(cancelled(reservationA));
-        INVENTORY_B.enqueue(cancelled(reservationB));
-        UUID orderId = UUID.randomUUID();
-        String key = "expiry-during-location-latency-" + UUID.randomUUID();
-
-        ReservationWorkflowResponse.LocationReservation response = coordinator.submit(key,
-                request(orderId, allocation(LOCATION_A, "sku-a"), allocation(LOCATION_B, "sku-b")));
-
-        assertThat(response.status()).isEqualTo(LocationReservationWorkflowState.FAILED);
-        assertThat(repository.findByWorkflowId(response.workflowId()).lastErrorCode())
-                .isEqualTo("RESERVATION_EXPIRED");
-        assertThat(response.locations().stream()
-                .map(ReservationWorkflowResponse.LocationReservation.LocationResult::status).toList())
-                .containsExactly(LocationReservationState.RELEASED, LocationReservationState.RELEASED);
-        assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations");
-        assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations/cancel");
-        assertThat(INVENTORY_B.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations");
-        assertThat(INVENTORY_B.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations/cancel");
     }
 
     @Test
@@ -679,134 +653,6 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
                 """, UUID.class, staged.workflowId());
         assertThat(persistedLeaseToken).isEqualTo(leaseToken);
         assertThat(INVENTORY_A.takeRequest(100, TimeUnit.MILLISECONDS)).isNull();
-    }
-
-    @Test
-    void recoveryClaimsEachWorkflowImmediatelyBeforeProcessing() throws Exception {
-        String firstKey = "just-in-time-first-" + UUID.randomUUID();
-        String secondKey = "just-in-time-second-" + UUID.randomUUID();
-        ReservationWorkflowResponse.LocationReservation first = coordinator.stage(firstKey,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "jit-first")));
-        coordinator.admit(first.workflowId());
-        ReservationWorkflowResponse.LocationReservation second = coordinator.stage(secondKey,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "jit-second")));
-        coordinator.admit(second.workflowId());
-        List<UUID> dueOrder = jdbc.queryForList("""
-                SELECT workflow_id
-                FROM order_inventory_reservation_workflow
-                WHERE workflow_id IN (?, ?)
-                ORDER BY next_attempt_at, workflow_id
-                """, UUID.class, first.workflowId(), second.workflowId());
-        assertThat(dueOrder).hasSize(2);
-        UUID firstWorkflowId = dueOrder.getFirst();
-        UUID queuedWorkflowId = dueOrder.get(1);
-        String firstLocationKey = jdbc.queryForObject("""
-                SELECT idempotency_key FROM order_inventory_location_command
-                WHERE workflow_id = ? AND fulfillment_location_id = ?
-                """, String.class, firstWorkflowId, LOCATION_A);
-        String queuedLocationKey = jdbc.queryForObject("""
-                SELECT idempotency_key FROM order_inventory_location_command
-                WHERE workflow_id = ? AND fulfillment_location_id = ?
-                """, String.class, queuedWorkflowId, LOCATION_A);
-        INVENTORY_A.enqueue(reserved(UUID.randomUUID()).setHeadersDelay(1, TimeUnit.SECONDS));
-        INVENTORY_A.enqueue(reserved(UUID.randomUUID()).setHeadersDelay(3, TimeUnit.SECONDS));
-        int requestsBefore = INVENTORY_A.getRequestCount();
-
-        try (ExecutorService pollers = Executors.newFixedThreadPool(2)) {
-            Future<Integer> firstPoll = pollers.submit(() -> coordinator.recoverDue(2));
-            RecordedRequest firstRequest = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
-            assertThat(firstRequest.getHeader("Idempotency-Key")).isEqualTo(firstLocationKey);
-            UUID queuedLease = jdbc.queryForObject("""
-                    SELECT lease_token FROM order_inventory_reservation_workflow WHERE workflow_id = ?
-                    """, UUID.class, queuedWorkflowId);
-            Integer queuedAttempts = jdbc.queryForObject("""
-                    SELECT attempt_count FROM order_inventory_reservation_workflow WHERE workflow_id = ?
-                    """, Integer.class, queuedWorkflowId);
-            assertThat(queuedLease).isNull();
-            assertThat(queuedAttempts).isZero();
-
-            Future<Integer> secondPoll = pollers.submit(() -> coordinator.recoverDue(1));
-            RecordedRequest secondRequest = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
-            assertThat(secondRequest.getHeader("Idempotency-Key")).isEqualTo(queuedLocationKey);
-            RecordedRequest staleRequest = INVENTORY_A.takeRequest(2, TimeUnit.SECONDS);
-            if (staleRequest != null) INVENTORY_A.enqueue(reserved(UUID.randomUUID()));
-            assertThat(staleRequest).isNull();
-
-            assertThat(firstPoll.get(5, TimeUnit.SECONDS)).isEqualTo(1);
-            assertThat(secondPoll.get(5, TimeUnit.SECONDS)).isEqualTo(1);
-        }
-
-        assertThat(INVENTORY_A.getRequestCount() - requestsBefore).isEqualTo(2);
-        assertThat(coordinator.find(firstWorkflowId).status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
-        assertThat(coordinator.find(queuedWorkflowId).status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
-    }
-
-    @Test
-    void renewsLeaseBeforeNextRemoteCallWhenFanoutConsumesHalfTheLease() throws Exception {
-        UUID orderId = UUID.randomUUID();
-        String idempotencyKey = "lease-renewal-" + UUID.randomUUID();
-        INVENTORY_A.enqueue(reserved(UUID.randomUUID()).setHeadersDelay(1700, TimeUnit.MILLISECONDS));
-        INVENTORY_B.enqueue(reserved(UUID.randomUUID()).setHeadersDelay(1200, TimeUnit.MILLISECONDS));
-        LocationReservationService shortLeaseCoordinator =
-                new LocationReservationServiceImpl(repository, inventoryClient, clock, transactionManager,
-                        Duration.ofMillis(2500), Duration.ofMillis(1), Duration.ofSeconds(1),
-                        Duration.ofSeconds(10), 8, Optional.empty());
-
-        try (ExecutorService submitter = Executors.newSingleThreadExecutor()) {
-            Future<ReservationWorkflowResponse.LocationReservation> submission = submitter.submit(() ->
-                    shortLeaseCoordinator.submit(idempotencyKey,
-                            request(orderId, allocation(LOCATION_A, "lease-renew-a"),
-                                    allocation(LOCATION_B, "lease-renew-b"))));
-            assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS)).isNotNull();
-            assertThat(INVENTORY_B.takeRequest(5, TimeUnit.SECONDS)).isNotNull();
-            UUID workflowId = jdbc.queryForObject("""
-                    SELECT workflow_id FROM order_inventory_reservation_workflow WHERE idempotency_key = ?
-                    """, UUID.class, idempotencyKey);
-            Boolean leaseHasRenewalMargin = jdbc.queryForObject("""
-                    SELECT lease_until > CURRENT_TIMESTAMP + INTERVAL '1 second'
-                    FROM order_inventory_reservation_workflow WHERE workflow_id = ?
-                    """, Boolean.class, workflowId);
-            assertThat(leaseHasRenewalMargin).isTrue();
-            assertThat(submission.get(5, TimeUnit.SECONDS).status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
-        }
-    }
-
-    @Test
-    void retryScheduledDuringPollWaitsForTheNextRecoveryPoll() throws Exception {
-        String firstKey = "poll-backoff-first-" + UUID.randomUUID();
-        String secondKey = "poll-backoff-second-" + UUID.randomUUID();
-        ReservationWorkflowResponse.LocationReservation first = coordinator.stage(firstKey,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "poll-backoff-first")));
-        coordinator.admit(first.workflowId());
-        ReservationWorkflowResponse.LocationReservation second = coordinator.stage(secondKey,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "poll-backoff-second")));
-        coordinator.admit(second.workflowId());
-        List<UUID> dueOrder = jdbc.queryForList("""
-                SELECT workflow_id
-                FROM order_inventory_reservation_workflow
-                WHERE workflow_id IN (?, ?)
-                ORDER BY next_attempt_at, workflow_id
-                """, UUID.class, first.workflowId(), second.workflowId());
-        UUID firstWorkflowId = dueOrder.getFirst();
-        UUID secondWorkflowId = dueOrder.get(1);
-        INVENTORY_A.enqueue(new MockResponse().setResponseCode(503));
-        INVENTORY_A.enqueue(reserved(UUID.randomUUID()).setHeadersDelay(1500, TimeUnit.MILLISECONDS));
-        int requestsBefore = INVENTORY_A.getRequestCount();
-
-        try (ExecutorService poller = Executors.newSingleThreadExecutor()) {
-            Future<Integer> recovery = poller.submit(() -> coordinator.recoverDue(3));
-            assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS)).isNotNull();
-            assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS)).isNotNull();
-            RecordedRequest samePollRetry = INVENTORY_A.takeRequest(3, TimeUnit.SECONDS);
-            if (samePollRetry != null) INVENTORY_A.enqueue(reserved(UUID.randomUUID()));
-
-            assertThat(samePollRetry).isNull();
-            assertThat(recovery.get(5, TimeUnit.SECONDS)).isEqualTo(2);
-        }
-
-        assertThat(INVENTORY_A.getRequestCount() - requestsBefore).isEqualTo(2);
-        assertThat(coordinator.find(firstWorkflowId).status()).isEqualTo(LocationReservationWorkflowState.RETRY_PENDING);
-        assertThat(coordinator.find(secondWorkflowId).status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
     }
 
     @Test

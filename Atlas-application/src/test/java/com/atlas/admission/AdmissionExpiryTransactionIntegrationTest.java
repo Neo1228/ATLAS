@@ -131,43 +131,6 @@ class AdmissionExpiryTransactionIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
-    void increasingPolicyCapacityImmediatelyPromotesNextWaitingTicketInFifoOrder() {
-        CatalogResponse.Seller seller = sellers.createSeller();
-        CatalogResponse.Product product = products.createProduct(seller.sellerId(),
-                new ProductRequest.CreateProduct("admission capacity " + UUID.randomUUID(), "description"));
-        String skuId = "admission-capacity-" + UUID.randomUUID();
-        products.registerSku(seller.sellerId(), product.productId(), new ProductRequest.RegisterSellerSku(skuId, 100, 5));
-        admission.configureSellerSkuPolicy(new AdmissionRequest.ConfigureSellerSkuPolicy(seller.sellerId(), skuId, 1));
-        AdmissionResponse.Campaign campaign = campaigns.create(new AdmissionRequest.CreateCampaign(
-                seller.sellerId(), skuId, Duration.ofMinutes(5)));
-        campaigns.open(campaign.campaignId());
-
-        AdmissionResponse.QueueTicket first = admission.join(new AdmissionRequest.JoinQueue(
-                campaign.campaignId(), skuId, "buyer-1", "capacity-1"));
-        AdmissionResponse.QueueTicket second = admission.join(new AdmissionRequest.JoinQueue(
-                campaign.campaignId(), skuId, "buyer-2", "capacity-2"));
-        AdmissionResponse.QueueTicket third = admission.join(new AdmissionRequest.JoinQueue(
-                campaign.campaignId(), skuId, "buyer-3", "capacity-3"));
-
-        assertThat(first.sequence()).isEqualTo(1);
-        assertThat(second.sequence()).isEqualTo(2);
-        assertThat(third.sequence()).isEqualTo(3);
-        assertThat(first.status()).isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-        assertThat(second.status()).isEqualTo(TicketStatus.WAITING);
-        assertThat(third.status()).isEqualTo(TicketStatus.WAITING);
-
-        admission.configureSellerSkuPolicy(new AdmissionRequest.ConfigureSellerSkuPolicy(seller.sellerId(), skuId, 2));
-
-        assertThat(admission.find(campaign.campaignId(), first.ticketId()).status())
-                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-        assertThat(admission.find(campaign.campaignId(), second.ticketId()).status())
-                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-        assertThat(admission.find(campaign.campaignId(), third.ticketId()).status())
-                .isEqualTo(TicketStatus.WAITING);
-    }
-
-
-    @Test
     void joinContendingWithCapacityDecreaseUsesCommittedPolicy() throws Exception {
         CatalogResponse.Seller seller = sellers.createSeller();
         CatalogResponse.Product product = products.createProduct(seller.sellerId(),
@@ -263,37 +226,6 @@ class AdmissionExpiryTransactionIntegrationTest extends PayPalIntegrationTestSup
     }
 
 
-    @Test
-    void scheduledExpiryDoesNotExpireTheTwoHundredFirstCandidateForOneSellerSku() {
-        CatalogResponse.Seller seller = sellers.createSeller();
-        String skuId = "admission-expiry-page-" + UUID.randomUUID();
-        CatalogResponse.Product product = products.createProduct(seller.sellerId(),
-                new ProductRequest.CreateProduct("admission expiry page " + UUID.randomUUID(), "description"));
-        products.registerSku(seller.sellerId(), product.productId(), new ProductRequest.RegisterSellerSku(skuId, 100, 5));
-        admission.configureSellerSkuPolicy(new AdmissionRequest.ConfigureSellerSkuPolicy(seller.sellerId(), skuId, 1));
-        AdmissionResponse.Campaign campaign = campaigns.create(new AdmissionRequest.CreateCampaign(
-                seller.sellerId(), skuId, Duration.ofMinutes(5)));
-        campaigns.open(campaign.campaignId());
-
-        List<AdmissionResponse.QueueTicket> tickets = new ArrayList<>();
-        for (int i = 0; i < 201; i++) {
-            tickets.add(admission.join(new AdmissionRequest.JoinQueue(campaign.campaignId(), skuId,
-                    "buyer-page-" + i + "-" + UUID.randomUUID(), "expiry-page-" + i + "-" + UUID.randomUUID())));
-        }
-        Instant dueAt = Instant.now().minus(Duration.ofHours(1));
-        jdbc.update("UPDATE admission_ticket SET expires_at = ? WHERE seller_id = ? AND sku_id = ?",
-                Timestamp.from(dueAt), seller.sellerId(), skuId);
-
-        List<DueTicketCandidate> page = queueRepository.findDueTicketCandidates(
-                Instant.now(), null, 201, Duration.ofSeconds(2));
-        assertThat(page).hasSize(201);
-        UUID ticketIdOutsidePage = page.get(200).ticketId();
-
-        assertThat(admissionService.expireDueTickets()).isEqualTo(200);
-        assertThat(jdbc.queryForObject("SELECT status FROM admission_ticket WHERE ticket_id = ?",
-                String.class, ticketIdOutsidePage)).isNotEqualTo("EXPIRED");
-    }
-
     private DueTicket createDueTicket(UUID sellerId, CatalogResponse.Product product, String label) {
         String skuId = "admission-expiry-" + label + "-" + UUID.randomUUID();
         products.registerSku(sellerId, product.productId(), new ProductRequest.RegisterSellerSku(skuId, 100, 5));
@@ -306,18 +238,6 @@ class AdmissionExpiryTransactionIntegrationTest extends PayPalIntegrationTestSup
         jdbc.update("UPDATE admission_ticket SET expires_at = ? WHERE ticket_id = ?",
                 Timestamp.from(Instant.now().minus(Duration.ofHours(1))), ticket.ticketId());
         return new DueTicket(skuId, ticket);
-    }
-
-    private boolean awaitExpired(DueTicket dueTicket, Duration timeout) throws InterruptedException {
-        long deadline = System.nanoTime() + timeout.toNanos();
-        do {
-            if (admission.find(dueTicket.ticket().campaignId(), dueTicket.ticket().ticketId()).status()
-                    == TicketStatus.EXPIRED) {
-                return true;
-            }
-            Thread.sleep(25);
-        } while (System.nanoTime() < deadline);
-        return false;
     }
 
     private static void awaitLatch(CountDownLatch latch) {

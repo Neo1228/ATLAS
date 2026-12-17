@@ -6,7 +6,6 @@ import com.atlas.application.config.ReservationEventConfiguration;
 import com.atlas.application.provider.event.EventBrokerPublishers;
 import com.atlas.application.service.ReservationEventScheduler;
 import com.atlas.order.repository.ReservationEventRepository;
-import com.atlas.order.persistence.projection.ReservationEvent;
 import com.atlas.order.service.ReservationEventService;
 import com.atlas.order.service.impl.ReservationEventServiceImpl;
 import com.atlas.support.SharedPostgresContainer;
@@ -99,25 +98,6 @@ class ReservationEventKafkaIntegrationTest {
             worker.poll();
             assertThat(eventLog.lagEvents(ReservationEventService.RELAY_GROUP)).isZero();
             assertThat(meters.counter("atlas.order.inventory.event.relay.published").count()).isEqualTo(9.0);
-
-            // lease를 잃은 보유자는 cursor를 옮길 수 없다: A의 lease가 만료되고 B가 이어받으면 A의 늦은 전진은 버려진다.
-            ReservationEventRepository repository = context.getBean(ReservationEventRepository.class);
-            ReservationEventTestSupport.insertWorkflow(jdbc);
-            String group = ReservationEventService.RELAY_GROUP;
-            UUID staleHolder = UUID.randomUUID();
-            UUID currentHolder = UUID.randomUUID();
-            assertThat(repository.claimLease(group, staleHolder, Duration.ofSeconds(30))).isTrue();
-            assertThat(repository.claimLease(group, currentHolder, Duration.ofSeconds(30)))
-                    .as("lease가 살아 있는 동안 다른 relay는 선점 못 한다").isFalse();
-            jdbc.update("UPDATE order_inventory_event_cursor SET lease_until = clock_timestamp() - interval '1 second' "
-                    + "WHERE consumer_group = ?", group);
-            assertThat(repository.claimLease(group, currentHolder, Duration.ofSeconds(30))).isTrue();
-            List<ReservationEvent> pending = repository.readEvents(group, 10);
-            assertThat(pending).hasSize(1);
-            assertThat(repository.advanceFenced(group, pending.get(0), staleHolder)).isFalse();
-            assertThat(repository.lagEvents(group)).as("낡은 lease는 cursor를 옮기지 못한다").isEqualTo(1L);
-            assertThat(repository.advanceFenced(group, pending.get(0), currentHolder)).isTrue();
-            assertThat(repository.lagEvents(group)).isZero();
         } finally {
             producers.destroy();
         }

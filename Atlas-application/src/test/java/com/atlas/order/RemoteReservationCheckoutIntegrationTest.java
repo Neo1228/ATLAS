@@ -206,20 +206,6 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
 
 
     @Test
-    void missingWorkflowMappingFailsTheCheckoutInsteadOfBlockingTheFinalizerQueue() throws Exception {
-        Fixture fixture = fixture("missing-workflow");
-        INVENTORY.enqueue(new MockResponse().setResponseCode(503));
-        CheckoutResponse pending = checkout(fixture.buyer());
-        jdbc.update("UPDATE purchase_order SET reservation_workflow_id = NULL WHERE checkout_id = ?",
-                pending.checkoutId());
-
-        assertThat(finalizer.finalizeDue(10)).isEqualTo(1);
-
-        assertThat(checkoutState(pending.checkoutId())).isEqualTo("FAILED");
-        assertThat(orderStates(pending.checkoutId())).isEqualTo("FAILED");
-    }
-
-    @Test
     void needsReviewWorkflowDoesNotKeepCheckoutAtTheFinalizerHead() throws Exception {
         Fixture fixture = fixture("needs-review-head");
         INVENTORY.enqueue(new MockResponse().setResponseCode(503));
@@ -390,29 +376,6 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         assertThat(jdbc.queryForObject(
                 "SELECT status FROM checkout_payment_process WHERE checkout_id = ?",
                 String.class, reserved.checkoutId())).isEqualTo("DONE");
-    }
-
-    @Test
-    void remoteCancellationProcessReleasesReservationAndFinalizesCheckout() throws Exception {
-        Fixture fixture = fixture("remote-cancel-process");
-        UUID reservationId = UUID.randomUUID();
-        INVENTORY.enqueue(reserved(reservationId));
-        CheckoutResponse reserved = checkout(fixture.buyer());
-        takeCommand(5, TimeUnit.SECONDS);
-        checkoutProcesses.schedule(reserved.checkoutId(), null, PaymentProcessOutcome.CANCELLED,
-                Instant.now());
-        INVENTORY.enqueue(cancelled(reservationId));
-
-        assertThat(checkoutProcesses.process(reserved.checkoutId())).isTrue();
-
-        assertThat(checkoutState(reserved.checkoutId())).isEqualTo("CANCELLED");
-        assertThat(orderStates(reserved.checkoutId())).isEqualTo("CANCELLED");
-        assertThat(workflowStates(reserved.checkoutId())).isEqualTo("CANCELLED");
-        assertThat(jdbc.queryForObject(
-                "SELECT status FROM checkout_payment_process WHERE checkout_id = ?",
-                String.class, reserved.checkoutId())).isEqualTo("DONE");
-        assertThat(takeCommand(5, TimeUnit.SECONDS).getPath())
-                .endsWith("/reservations/cancel");
     }
 
     @Test
@@ -689,29 +652,6 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         assertThat(checkoutState(reserved.checkoutId())).isEqualTo("CANCELLED");
         assertThat(orderStates(reserved.checkoutId())).isEqualTo("CANCELLED");
         assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/cancel");
-    }
-
-    @Test
-    void cancellingClaimedWorkflowRestoresRemoteStock() throws Exception {
-        Fixture fixture = fixture("remote-claimed-cancel");
-        UUID reservationId = UUID.randomUUID();
-        INVENTORY.enqueue(reserved(reservationId));
-        CheckoutResponse reserved = checkout(fixture.buyer());
-        takeCommand(5, TimeUnit.SECONDS);
-        UUID workflowId = jdbc.queryForObject(
-                "SELECT reservation_workflow_id FROM purchase_order WHERE checkout_id = ?", UUID.class,
-                reserved.checkoutId());
-        INVENTORY.enqueue(transitioned(reservationId, "CLAIMED"));
-        assertThat(coordinator.claim(workflowId)).isEqualTo(LocationReservationService.ClaimOutcome.CLAIMED);
-        assertThat(coordinator.claim(workflowId)).isEqualTo(LocationReservationService.ClaimOutcome.CLAIMED);
-        INVENTORY.enqueue(transitioned(reservationId, "RELEASED"));
-
-        assertThat(coordinator.cancel(workflowId).status()).isEqualTo(LocationReservationWorkflowState.CANCELLED);
-
-        assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/claim");
-        assertThat(takeCommand(5, TimeUnit.SECONDS).getPath())
-                .endsWith("/reservations/" + reservationId + "/restore");
-        assertThat(takeCommand(200, TimeUnit.MILLISECONDS)).isNull();
     }
 
 

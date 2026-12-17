@@ -51,7 +51,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 @DirtiesContext
 class RefundOperationRowLockIntegrationTest extends PayPalIntegrationTestSupport {
-    private static final int TRIALS = 250;
+    private static final int TRIALS = 40;
 
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()

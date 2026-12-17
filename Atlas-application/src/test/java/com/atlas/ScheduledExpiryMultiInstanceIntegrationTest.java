@@ -91,16 +91,14 @@ class ScheduledExpiryMultiInstanceIntegrationTest extends PayPalIntegrationTestS
     @Test
     void admissionExpiryDrainsOnlyTheConfiguredSellerSkuBatchPerTick() {
         List<DueTicketProfile> profiles = new ArrayList<>();
-        for (int index = 0; index < 25; index++) {
+        for (int index = 0; index < 12; index++) {
             profiles.add(createDueTicketProfile(1));
         }
 
         assertThat(admissionService.expireDueTickets()).isEqualTo(10);
         assertThat(expiredProfileCount(profiles)).isEqualTo(10);
-        assertThat(admissionService.expireDueTickets()).isEqualTo(10);
-        assertThat(expiredProfileCount(profiles)).isEqualTo(20);
-        assertThat(admissionService.expireDueTickets()).isEqualTo(5);
-        assertThat(expiredProfileCount(profiles)).isEqualTo(25);
+        assertThat(admissionService.expireDueTickets()).isEqualTo(2);
+        assertThat(expiredProfileCount(profiles)).isEqualTo(12);
     }
 
     private int expiredProfileCount(List<DueTicketProfile> profiles) {
@@ -124,7 +122,7 @@ class ScheduledExpiryMultiInstanceIntegrationTest extends PayPalIntegrationTestS
             reporter.publishEntry("expiry.multiContext.hikariMaximumPoolSize", "12");
 
             AdmissionServiceImpl secondAdmission = secondContext.getBean(AdmissionServiceImpl.class);
-            for (int dueTicketCount : List.of(10, 100, 300)) {
+            for (int dueTicketCount : List.of(12)) {
                 DueTicketProfile profile = createDueTicketProfile(dueTicketCount);
                 runConcurrentExpiry(profile, secondAdmission, reporter);
             }

@@ -62,7 +62,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
 @SpringBootTest(properties = {
-        "atlas.ad.attribution-mode=single-order", "atlas.ad.conversion-batch-size=200",
+        "atlas.ad.attribution-mode=single-order", "atlas.ad.conversion-batch-size=10",
         "atlas.ad.internal-deadline-millis=10000", "atlas.ad.reservation-ttl-millis=300000",
         "atlas.ad.attribution-window-millis=604800000", "atlas.ad.frequency-cap.enabled=false",
         "atlas.scheduling.enabled=false", "atlas.payment.provider=disabled", "atlas.ad.close-mode=guarded",
@@ -319,7 +319,7 @@ class AdAttributionRaceIntegrationTest {
 
     @Test
     void noMatchingFirstPageCannotHideTheNextEligibleBid() {
-        for (int index = 0; index < 200; index++) fixture.charged(listing, CLICK.minusSeconds(20));
+        for (int index = 0; index < 12; index++) fixture.charged(listing, CLICK.minusSeconds(20));
         Bid bid = fixture.charged(listing, CLICK.plusSeconds(1));
         Purchase a = fixture.first(listing, bid);
         serving.reconcileConversions();

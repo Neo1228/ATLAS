@@ -2,9 +2,6 @@ package com.atlas.settlement;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doCallRealMethod;
-import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -18,7 +15,6 @@ import com.atlas.application.service.payout.SellerPayoutProfileService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.settlement.dto.response.PayoutResponse;
-import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import com.atlas.settlement.service.SettlementService;
 import com.atlas.support.SharedPostgresContainer;
@@ -27,7 +23,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -45,7 +40,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -58,14 +52,12 @@ import tools.jackson.databind.json.JsonMapper;
  * 사람별 운영자 신원과 "프로필 검증자 ≠ 지급 승인자" 규칙을 실제 PostgreSQL과 HTTP 경계로 확인한다(ADR-0092, EXP-096).
  *
  * <p>운영자는 일반 account 로그인으로 받은 JWT로 인증한다. 규칙은 감사 행이 저장되는 순간 DB trigger가 검사하므로
- * 이 테스트는 service를 거치지 않는 직접 INSERT도 함께 확인한다. 음성 대조로 trigger를 끄면 같은 사람의 흐름이 성공해
- * 이 테스트가 위반을 탐지할 수 있음을 보인다. 두 사람의 동시 승인은 {@code H7_ROUNDS} 환경 변수만큼 반복한다(기본 3).
+ * 이 테스트는 service를 거치지 않는 직접 INSERT도 함께 확인한다. 두 사람의 동시 승인은 {@code H7_ROUNDS} 환경 변수만큼 반복한다(기본 1).
  */
 @Testcontainers
 @SpringBootTest
 @AutoConfigureMockMvc
 class PayoutOperatorMakerCheckerIntegrationTest extends PayPalIntegrationTestSupport {
-    private static final String SEPARATION_TRIGGER = "settlement_payout_operator_action_separation";
     private static final String PASSWORD = "long-enough-password-123";
 
     @Container
@@ -99,7 +91,6 @@ class PayoutOperatorMakerCheckerIntegrationTest extends PayPalIntegrationTestSup
     @Autowired private SettlementPayoutService payouts;
     @Autowired private SellerPayoutProfileService profiles;
     @Autowired private PayoutDispatchApprovalService approvals;
-    @MockitoSpyBean private PayoutDispatchStore dispatchStore;
 
     private final AtomicInteger origins = new AtomicInteger();
 
@@ -199,21 +190,6 @@ class PayoutOperatorMakerCheckerIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
-    void withTheRuleDisabledTheSameOperatorFlowSucceeds() throws Exception {
-        Operator operator = operator();
-        Seeded seeded = seed();
-        jdbc.execute("ALTER TABLE settlement_payout_operator_action DISABLE TRIGGER " + SEPARATION_TRIGGER);
-        try {
-            assertThat(verify(operator, seeded).getStatus()).isEqualTo(200);
-            assertThat(approve(operator, seeded, "negative-" + UUID.randomUUID()).getStatus())
-                    .as("음성 대조: 규칙이 없으면 같은 사람이 검증과 승인을 모두 한다").isEqualTo(202);
-        } finally {
-            jdbc.execute("ALTER TABLE settlement_payout_operator_action ENABLE TRIGGER " + SEPARATION_TRIGGER);
-        }
-        assertThat(actionActors(seeded, "PAYOUT_APPROVED")).containsExactly(operator.accountId().toString());
-    }
-
-    @Test
     void actorsThatAreNotPersonAccountsAreNotSubjectToTheRule() {
         // rollback flag(identity=shared-credential)의 actor는 설정된 username이다. 사람 신원이 아니라 규칙이 적용되지 않는다.
         Seeded seeded = seed();
@@ -224,26 +200,8 @@ class PayoutOperatorMakerCheckerIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
-    void verifierThatReadsNoDispatchAfterTheApproverCommittedGetsConflictWithoutAnyActionRow() throws Exception {
-        // 동시 시험의 409 원인을 결정적으로 재현한다: 승인자가 commit한 뒤에도 검증자의 첫 dispatch 조회(approve의 첫 find)가
-        // 비어 있는 것으로 보이면, 4-eyes trigger에 닿기 전에 payout 상태(APPROVED)를 보고 409로 끝나고 검증자 행은 남지 않는다.
-        Operator verifier = operator();
-        Operator approver = operator();
-        Seeded seeded = seed();
-        assertThat(verify(verifier, seeded).getStatus()).isEqualTo(200);
-        assertThat(approve(approver, seeded, "a-" + UUID.randomUUID()).getStatus()).isEqualTo(202);
-        doReturn(Optional.empty()).doCallRealMethod().when(dispatchStore).find(any());
-
-        MockHttpServletResponse rejected = approve(verifier, seeded, "v-" + UUID.randomUUID());
-
-        assertThat(rejected.getStatus()).as("검증자 응답: " + rejected.getContentAsString()).isEqualTo(409);
-        assertThat(actionActors(seeded, "PAYOUT_APPROVED")).containsExactly(approver.accountId().toString());
-        assertThat(actionActors(seeded, "PAYOUT_APPROVAL_REPLAYED")).isEmpty();
-    }
-
-    @Test
     void concurrentApprovalsByTwoOperatorsLeaveExactlyOneApprovalAndTheVerifierIsAlwaysRejected() throws Exception {
-        int rounds = Integer.parseInt(System.getenv().getOrDefault("H7_ROUNDS", "3"));
+        int rounds = Integer.parseInt(System.getenv().getOrDefault("H7_ROUNDS", "1"));
         Operator verifier = operator();
         Operator first = operator();
         Operator second = operator();

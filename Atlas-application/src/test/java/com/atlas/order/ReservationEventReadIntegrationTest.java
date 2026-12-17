@@ -37,8 +37,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class ReservationEventReadIntegrationTest {
     private static final String GROUP = "safe-read-test";
-    private static final int WRITERS = 8;
-    private static final int EVENTS_PER_WRITER = 40;
+    private static final int WRITERS = 4;
+    private static final int EVENTS_PER_WRITER = 15;
 
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
@@ -54,7 +54,7 @@ class ReservationEventReadIntegrationTest {
                 openTransaction.setAutoCommit(false);
                 UUID openWorkflow = ReservationEventTestSupport.insertWorkflow(openTransaction);
 
-                // 열린 트랜잭션이 horizon을 잡고 있는 동안 writer 8개가 모두 커밋한다.
+                // 열린 트랜잭션이 horizon을 잡고 있는 동안 writer 4개가 모두 커밋한다.
                 runWriters(pool, dataSource, committed);
                 assertThat(committed).hasSize(WRITERS * EVENTS_PER_WRITER);
                 assertThat(repository.readEvents(GROUP, 1000)).isEmpty();

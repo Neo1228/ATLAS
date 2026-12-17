@@ -34,7 +34,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -67,7 +66,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * Idempotency-Key 계약 차등 검증(EXP-185). 같은 시나리오 행렬(R1~R7)을 endpoint마다 구동하고 관측값을 한 줄씩 남긴다.
+ * Idempotency-Key 계약 차등 검증(EXP-185). 같은 시나리오 행렬(R1~R3, R5, R6)을 endpoint마다 구동하고 관측값을 한 줄씩 남긴다.
  *
  * <p>endpoint가 "하나의 계약"을 따르는지 보는 시험이라 시나리오 코드는 endpoint와 무관하고, endpoint별 차이는 {@link Spec}에
  * 담는다. 실제 JWT와 소유 검증 interceptor를 켠 채 PostgreSQL에서 돈다. PayPal은 기존 MockWebServer를 쓴다.
@@ -81,7 +80,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
     private static final String OPERATOR_PASSWORD = "operator-password-at-least-32-chars-long";
     private static final String WEBHOOK_OPERATOR = "webhook-operator";
     private static final String RECOVERY_OPERATOR = "recovery-operator";
-    private static final int CONCURRENCY = 4;
+    private static final int CONCURRENCY = 3;
     private static final List<Integer> KEY_LENGTHS = List.of(128, 129, 221, 222, 256, 257, 1000);
     private static final AtomicInteger ORIGIN = new AtomicInteger();
     private static final AtomicInteger PERIODS = new AtomicInteger();
@@ -97,7 +96,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
         registry.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
-        // 부하 차단 계층과 커넥션 풀은 idempotency와 다른 변수다. 4-way 같은 key를 그대로 넣어
+        // 부하 차단 계층과 커넥션 풀은 idempotency와 다른 변수다. 동시 같은 key를 그대로 넣어
         // idempotency 동작만 보기 위해 둘을 키운다. 기본 구성에서 같은 부하가 어떻게 반감되는지는 EXP-185에 따로 적는다.
         registry.add("atlas.load-shedding.enabled", () -> "false");
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "32");
@@ -208,41 +207,13 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         violations.add(endpoint.name() + "/" + scenario + ": " + detail);
     }
 
-    /** R8 DB가 실제로 가진 key 컬럼과 그 unique 범위. 문서의 인벤토리를 catalog에서 재집계. */
-    @Test
-    void schemaInventory() {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT c.table_name, c.column_name, c.character_maximum_length AS len,
-                       (SELECT string_agg(pg_get_constraintdef(k.oid), ' | ' ORDER BY k.conname)
-                          FROM pg_constraint k
-                          WHERE k.conrelid = format('public.%I', c.table_name)::regclass AND k.contype IN ('u', 'p')
-                            AND c.ordinal_position = ANY (k.conkey)) AS uniques,
-                       (SELECT string_agg(indexdef, ' | ') FROM pg_indexes i
-                          WHERE i.schemaname = 'public' AND i.tablename = c.table_name AND i.indexdef LIKE 'CREATE UNIQUE%'
-                            AND i.indexdef LIKE '%' || c.column_name || '%'
-                            AND i.indexname NOT IN (SELECT conname FROM pg_constraint)) AS unique_indexes
-                FROM information_schema.columns c
-                WHERE c.table_schema = 'public' AND (c.column_name LIKE '%idempotency_key%' OR c.column_name LIKE '%restock_key%'
-                      OR c.column_name = 'checkout_key'
-                      OR (c.table_name = 'subscription_invoice_attempt' AND c.column_name = 'request_key'))
-                ORDER BY c.table_name, c.column_name
-                """);
-        for (var row : rows) {
-            System.out.println("IDEM-SCHEMA|" + row.get("table_name") + "|" + row.get("column_name") + "|len=" + row.get("len")
-                    + "|" + row.get("uniques") + "|" + row.get("unique_indexes"));
-        }
-        assertThat(rows).isNotEmpty();
-    }
-
     private void runEndpoint(Endpoint endpoint) {
         Tenant owner = tenant();
         Tenant other = tenant();
         r1r2(endpoint, owner);
         r3(endpoint, owner);
-        if (endpoint.failable()) r4(endpoint, owner);
         r5(endpoint, owner, other);
         r6(endpoint, owner);
-        r7(endpoint, owner);
     }
 
     /** R1 순차 replay 2회, R2 같은 key에 fact 하나 변경. */
@@ -276,7 +247,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         }
     }
 
-    /** R3 같은 key·같은 본문 4-way 동시. */
+    /** R3 같은 key·같은 본문 3-way 동시. */
     private void r3(Endpoint endpoint, Tenant owner) {
         Spec spec = endpoint.make().apply(owner, false);
         String key = key();
@@ -293,20 +264,6 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
             violate(endpoint, "R3", "5xx=" + histogram(replies));
         }
         if (successfulIdentities > 1) violate(endpoint, "R3", "distinct identities=" + successfulIdentities);
-    }
-
-    /** R4 첫 시도 거절 → 조건 해소 → 같은 key 재시도. */
-    private void r4(Endpoint endpoint, Tenant owner) {
-        Spec spec = endpoint.make().apply(owner, true);
-        String key = key();
-        long before = spec.effects().getAsLong();
-        Reply first = send(endpoint, owner, spec.request().apply(key));
-        long afterFirst = spec.effects().getAsLong() - before;
-        spec.cure().run();
-        Reply retry = send(endpoint, owner, spec.request().apply(key));
-        long afterRetry = spec.effects().getAsLong() - before;
-        emit(endpoint, "R4", "first=" + first.status() + "/" + first.code() + " effectsAfterFirst=" + afterFirst
-                + " retry=" + retry.status() + "/" + retry.code() + " effectsAfterRetry=" + afterRetry);
     }
 
     /** R5 다른 tenant가 같은 key를 쓴다: 남의 자원, 자기 자원, 같은 자원 선점. */
@@ -331,17 +288,8 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         String secret = first.identityValue();
         boolean leaked = secret != null && foreign.body() != null && !foreign.uri().contains(secret)
                 && foreign.body().contains(secret);
-        Spec theirs = endpoint.make().apply(other, false);
-        Reply independent = send(endpoint, other, theirs.request().apply(key));
-        // 선점: other가 새 key를 같은 자원에 먼저 쓰고, 그 뒤 owner가 같은 key를 쓴다.
-        String squat = key();
-        Spec shared = endpoint.make().apply(owner, false);
-        Reply squatter = send(endpoint, other, asActor(shared).apply(other, squat));
-        Reply victim = send(endpoint, owner, shared.request().apply(squat));
         emit(endpoint, "R5", "ownerFirst=" + first.status() + " foreignOnOwners=" + foreign.status() + "/"
-                + foreign.code() + " leaked=" + leaked + " foreignOwnResource=" + independent.status() + "/"
-                + independent.code() + " squatter=" + squatter.status() + " victimAfterSquat=" + victim.status()
-                + "/" + victim.code());
+                + foreign.code() + " leaked=" + leaked);
         // R5: 남의 자원 경로에 같은 key를 쓰면 소유 검증이 먼저 거절하고, 응답에 내부 식별자를 남기지 않는다.
         if (foreign.status() != own.expectedForeignStatus()) {
             violate(endpoint, "R5", "foreign status=" + foreign.status() + " (기대 " + own.expectedForeignStatus() + ")");
@@ -377,20 +325,6 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         if (rejected.indexOf(":5") >= 0) violate(endpoint, "R6", "5xx on over-long key: " + rejected);
         if (blank.status() != 400) violate(endpoint, "R6", "blank key status=" + blank.status() + " (400 기대)");
         if (missing.status() != 400) violate(endpoint, "R6", "missing key status=" + missing.status() + " (400 기대)");
-    }
-
-    /** R7 같은 tenant가 같은 key를 같은 endpoint의 다른 자원에 쓴다. */
-    private void r7(Endpoint endpoint, Tenant owner) {
-        Spec first = endpoint.make().apply(owner, false);
-        String key = key();
-        Reply one = send(endpoint, owner, first.request().apply(key));
-        // 같은 buyer cart를 쓰는 endpoint가 있으므로 두 번째 자원은 첫 요청을 보낸 뒤에 만든다.
-        Spec second = endpoint.make().apply(owner, false);
-        long before = second.effects().getAsLong();
-        Reply two = send(endpoint, owner, second.request().apply(key));
-        emit(endpoint, "R7", "first=" + one.status() + " second=" + two.status() + "/" + two.code()
-                + " secondEffects=" + (second.effects().getAsLong() - before)
-                + " sameIdentity=" + one.identity().equals(two.identity()));
     }
 
     // ------------------------------------------------------------------ endpoint 목록

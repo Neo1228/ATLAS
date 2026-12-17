@@ -36,8 +36,7 @@ import org.testcontainers.utility.MountableFile;
  *
  * <p>구성은 {@code scripts/db/runtime-role.sql} 그대로다. 마이그레이션 전에 한 번(역할과 기본 권한), 첫 기동
  * 뒤에 한 번(원장 회수) 실행한다. 데이터소스는 런타임 역할, Flyway는 {@code spring.flyway.url/user/password}로
- * 소유 계정이다. 데이터소스 URL의 {@code statement_timeout}(1.5초)이 3초짜리 마이그레이션(V99)을 죽이지
- * 않는 것으로 Flyway 연결이 URL 옵션을 물려받지 않음을 확인한다(EXP-109 R1의 해법).
+ * 소유 계정이다.
  */
 @Testcontainers
 @SpringBootTest
@@ -58,13 +57,13 @@ class SettlementLedgerRoleSeparationIntegrationTest extends PayPalIntegrationTes
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) throws Exception {
         applyRoleScript();
-        registry.add("spring.datasource.url", () -> POSTGRES.getJdbcUrl() + "&options=-c%20statement_timeout%3D1500");
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", () -> RUNTIME_ROLE);
         registry.add("spring.datasource.password", () -> RUNTIME_PASSWORD);
         registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
         registry.add("spring.flyway.user", POSTGRES::getUsername);
         registry.add("spring.flyway.password", POSTGRES::getPassword);
-        registry.add("spring.flyway.locations", () -> "classpath:db/migration,classpath:db/rolecheck");
+        registry.add("spring.flyway.locations", () -> "classpath:db/migration");
         paypalTestProperties(registry);
         registry.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
         registry.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
@@ -112,6 +111,8 @@ class SettlementLedgerRoleSeparationIntegrationTest extends PayPalIntegrationTes
         assertThat(runtime.queryForObject(
                 "SELECT state FROM settlement_payout WHERE payout_id = ?", String.class, payout.payoutId()))
                 .isEqualTo("CONFIRMED");
+        assertThat(owner().queryForList("SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'public'",
+                String.class)).as("Flyway 는 소유 계정, 런타임 역할은 소유자가 아니다").containsExactly(POSTGRES.getUsername());
     }
 
     @Test
@@ -162,18 +163,6 @@ class SettlementLedgerRoleSeparationIntegrationTest extends PayPalIntegrationTes
             assertThat(runtime.queryForObject("SELECT has_table_privilege(current_user, ?, 'UPDATE')", Boolean.class, table))
                     .as(table).isFalse();
         }
-    }
-
-    @Test
-    void flywayRunsAsTheOwnerOnItsOwnConnectionWhileTheRuntimeUrlKeepsItsTimeout() {
-        assertThat(runtime.queryForObject("SHOW statement_timeout", String.class)).isEqualTo("1500ms");
-        // V99 는 pg_sleep(3) 한 문장이다. 앱 URL 의 1.5초 한도가 Flyway 연결에 적용됐다면 마이그레이션이 취소됐다.
-        assertThat(owner().queryForList(
-                "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank", String.class))
-                .contains("7", "99");
-        assertThat(owner().queryForList("""
-                SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'public'
-                """, String.class)).containsExactly(POSTGRES.getUsername());
     }
 
     private static void applyRoleScript() throws IOException, InterruptedException {

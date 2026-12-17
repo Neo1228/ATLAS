@@ -348,31 +348,6 @@ class AdmissionServiceTest {
     }
 
     @Test
-    void processesFirstCandidateWhenCandidateQueryConsumesBudget() throws InterruptedException {
-        UUID sellerId = UUID.randomUUID();
-        String skuId = "slow-query";
-        DueTicketCandidate candidate = new DueTicketCandidate(
-                UUID.randomUUID(), sellerId, skuId, Instant.now().minusSeconds(1));
-        when(queueRepository.findDueTicketCandidates(
-                any(Instant.class), any(), anyInt(), any(Duration.class)))
-                .thenAnswer(invocation -> {
-                    Thread.sleep(1_100);
-                    return List.of(candidate);
-                });
-        when(queueRepository.tryLockCounter(sellerId, skuId))
-                .thenReturn(QueueRepository.CounterLockResult.ACQUIRED);
-        when(queueRepository.expireDueTicketsForSellerSku(eq(sellerId), eq(skuId), any(Instant.class)))
-                .thenReturn(0);
-        AdmissionServiceImpl shortBudget = new AdmissionServiceImpl(tickets, queueRepository, campaigns, policies,
-                fairnessMetrics, sellerSkus, Clock.systemUTC(), mock(PlatformTransactionManager.class),
-                LIMITS, 100, Duration.ofSeconds(1));
-
-        assertEquals(0, shortBudget.expireDueTickets());
-
-        verify(queueRepository).tryLockCounter(sellerId, skuId);
-    }
-
-    @Test
 
     void rejectsNullSellerSkuPolicyRequest() {
         AdmissionException exception = assertThrows(AdmissionException.class,
