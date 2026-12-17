@@ -4,13 +4,15 @@ package com.atlas.order.model;
 public enum PaymentProcessOutcome {
     PAID,
     CANCELLED,
-    FAILED;
+    FAILED,
+    EXPIRED;
 
     public OrderState targetState() {
         return switch (this) {
             case PAID -> OrderState.PAID;
             case CANCELLED -> OrderState.CANCELLED;
             case FAILED -> OrderState.FAILED;
+            case EXPIRED -> OrderState.EXPIRED;
         };
     }
 }

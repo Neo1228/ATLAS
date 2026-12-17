@@ -1,0 +1,1 @@
+ALTER TABLE order_payment_process VALIDATE CONSTRAINT order_payment_process_outcome_check;

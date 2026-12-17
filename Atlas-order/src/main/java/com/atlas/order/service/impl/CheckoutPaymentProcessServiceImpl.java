@@ -284,8 +284,12 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
                 return;
             }
             OrderState terminalOrder = record.outcome().targetState();
-            BuyerCheckoutState terminalCheckout = record.outcome() == PaymentProcessOutcome.CANCELLED
-                    ? BuyerCheckoutState.CANCELLED : BuyerCheckoutState.FAILED;
+            BuyerCheckoutState terminalCheckout = switch (record.outcome()) {
+                case CANCELLED -> BuyerCheckoutState.CANCELLED;
+                case EXPIRED -> BuyerCheckoutState.EXPIRED;
+                case FAILED -> BuyerCheckoutState.FAILED;
+                case PAID -> throw new IllegalStateException("PAID outcome handled above");
+            };
             for (PurchaseOrder order : children) {
                 if (order.state() != OrderState.CANCELLED && order.state() != OrderState.FAILED) {
                     order.updateState(terminalOrder, record.attemptId(), now);
