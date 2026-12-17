@@ -51,13 +51,17 @@ public class PayPalWebhookService {
                 () -> transactions.execute(status -> {
                     PaymentWebhookResponse webhookResult = payments.processVerifiedPayPalWebhook(event);
                     if (webhookResult.duplicate() || !webhookResult.accepted()) return webhookResult;
-                    if (webhookResult.refundOperationId() != null)
-                        refunds.reconcilePayPalRefund(webhookResult.refundOperationId());
                     // PayPal 쪽에서 시작된 환불·역전은 기록과 판매자 원장 차감을 한 트랜잭션에 묶는다(ADR-0111).
                     if (webhookResult.providerAdjustmentId() != null)
                         refunds.applyProviderAdjustment(webhookResult.providerAdjustmentId());
                     return webhookResult;
                 }));
+        if (result.refundOperationId() != null) {
+            // 환불 반영은 주문·환불 process manager의 자기 transaction에서 실행해야 한다.
+            // payment webhook transaction 안에서 부르면 REQUIRED 전파로 같은 transaction에 합쳐져
+            // 정산 실패가 결제 webhook commit까지 rollback한다(ADR-0209).
+            refunds.reconcilePayPalRefund(result.refundOperationId());
+        }
         if (result.captureConfirmed() && result.paymentAttemptId() != null) {
             PaymentResponse payment = payments.findByAttemptId(result.paymentAttemptId());
             if (payment == null) throw new PaymentException(PaymentException.Code.ATTEMPT_NOT_FOUND,
