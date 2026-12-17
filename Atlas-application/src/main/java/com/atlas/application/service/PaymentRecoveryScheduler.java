@@ -315,7 +315,7 @@ public class PaymentRecoveryScheduler {
         if (!terminal(current.status())) {
             payments.retryRefundOperation(job.operationId());
         }
-        refunds.reconcilePayPalRefund(job.operationId());
+        refunds.reconcilePayPalRefundResult(job.operationId());
         PaymentRefundResponse result = payments.findRefundOperation(job.operationId());
         settle(job, terminal(result.status()), false);
     }

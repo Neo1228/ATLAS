@@ -34,7 +34,7 @@ public class RefundPaymentEventService {
         if (payment == null || !event.paymentOperationId().equals(payment.refundOperationId())) {
             throw new IllegalStateException("Refund payment operation does not match the event");
         }
-        refunds.reconcilePayPalRefund(payment.refundOperationId());
+        refunds.reconcilePayPalRefundResult(payment.refundOperationId());
         outbox.markDone(event.refundId());
         return payment;
     }

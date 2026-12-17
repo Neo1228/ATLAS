@@ -490,7 +490,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         for (UUID operationId : operations) {
             try {
                 payments.retryRefundOperation(operationId);
-                orderRefunds.reconcilePayPalRefund(operationId);
+                orderRefunds.reconcilePayPalRefundResult(operationId);
             } catch (PaymentException | OrderException ignored) {
                 // 결제 복구 job이 같은 operation을 다시 시도한다. 상태를 FAILED로 확정하지 않는다.
             }
