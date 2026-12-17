@@ -5,6 +5,7 @@ import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.BuyerCheckoutState;
+import com.atlas.order.model.LocationReservationWorkflowState;
 import com.atlas.order.model.OrderState;
 import com.atlas.order.model.PaymentProcessOutcome;
 import com.atlas.order.model.PaymentProcessStatus;
@@ -17,6 +18,7 @@ import com.atlas.order.repository.CheckoutPaymentProcessRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.CheckoutPaymentProcessService;
+import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
@@ -46,9 +48,11 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     static final int STEP_COUPON = 4;
     static final int STEP_FINALIZE = 8;
     static final int STEP_OWNER_APPLIED = 16;
+    static final int STEP_REMOTE_CLAIM = 32;
 
     private enum Step {
         SETTLEMENT(STEP_SETTLEMENT),
+        REMOTE_CLAIM(STEP_REMOTE_CLAIM),
         INVENTORY(STEP_INVENTORY),
         COUPON(STEP_COUPON),
         FINALIZE(STEP_FINALIZE),
@@ -68,6 +72,7 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     private final OrderFulfillmentService fulfillment;
     private final InventoryService inventory;
     private final SellerCouponService sellerCoupons;
+    private final Optional<LocationReservationService> locationReservations;
     private final PaymentService payments;
     private final SettlementService settlement;
     private final TransactionTemplate transactions;
@@ -80,6 +85,7 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     public CheckoutPaymentProcessServiceImpl(CheckoutPaymentProcessRepository processes,
             BuyerCheckoutRepository checkouts, OrderRepository orders, OrderItemRepository items,
             OrderFulfillmentService fulfillment, InventoryService inventory, SellerCouponService sellerCoupons,
+            Optional<LocationReservationService> locationReservations,
             PaymentService payments, SettlementService settlement, PlatformTransactionManager transactionManager,
             Clock clock,
             @Value("${atlas.checkout.payment-process.enabled:false}") boolean enabled,
@@ -93,6 +99,7 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
         this.fulfillment = Objects.requireNonNull(fulfillment);
         this.inventory = Objects.requireNonNull(inventory);
         this.sellerCoupons = Objects.requireNonNull(sellerCoupons);
+        this.locationReservations = Objects.requireNonNull(locationReservations);
         this.payments = Objects.requireNonNull(payments);
         this.settlement = Objects.requireNonNull(settlement);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
@@ -111,7 +118,12 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     @Override
     public void schedule(UUID checkoutId, UUID attemptId, PaymentProcessOutcome outcome, Instant now) {
         int required = STEP_FINALIZE | STEP_INVENTORY | STEP_COUPON;
-        if (outcome == PaymentProcessOutcome.PAID) required |= STEP_SETTLEMENT;
+        if (outcome == PaymentProcessOutcome.PAID) {
+            required |= STEP_SETTLEMENT;
+            boolean remote = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId).stream()
+                    .anyMatch(order -> order.reservationWorkflowId() != null);
+            if (remote) required |= STEP_REMOTE_CLAIM;
+        }
         if (attemptId != null) required |= STEP_OWNER_APPLIED;
         processes.schedule(checkoutId, attemptId, outcome, required, now);
     }
@@ -136,6 +148,12 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
             if ((completed & record.requiredSteps()) == record.requiredSteps()) {
                 return processes.markDone(checkoutId, leaseToken, clock.instant());
             }
+            return false;
+        } catch (RemoteClaimPendingException deferred) {
+            processes.defer(checkoutId, leaseToken, clock.instant().plus(retryBase), clock.instant());
+            return false;
+        } catch (RemoteClaimRejectedException rejected) {
+            processes.abandon(checkoutId, leaseToken, "REMOTE_CLAIM_REJECTED", clock.instant());
             return false;
         } catch (RuntimeException failure) {
             recordFailure(record, leaseToken, failure);
@@ -166,6 +184,7 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     private void execute(CheckoutPaymentProcessRecord record, Step step) {
         switch (step) {
             case SETTLEMENT -> recordSettlement(record);
+            case REMOTE_CLAIM -> verifyRemoteClaim(record);
             case INVENTORY -> changeInventory(record);
             case COUPON -> changeCoupons(record);
             case FINALIZE -> finalizeCheckout(record);
@@ -259,6 +278,55 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
             }
             checkout.update(terminalCheckout, checkout.totalWon(), now);
         });
+    }
+
+    private void verifyRemoteClaim(CheckoutPaymentProcessRecord record) {
+        LocationReservationService coordinator = locationReservations.orElseThrow(() -> new OrderException(
+                OrderException.Code.CONFLICT, "Remote inventory reservation service is unavailable"));
+        boolean pending = false;
+        boolean rejected = false;
+        for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(record.checkoutId())) {
+            if (order.reservationWorkflowId() == null) continue;
+            LocationReservationWorkflowState status = coordinator.find(order.reservationWorkflowId()).status();
+            if (status == LocationReservationWorkflowState.CLAIMED) continue;
+            if (status == LocationReservationWorkflowState.FAILED
+                    || status == LocationReservationWorkflowState.CANCELLED
+                    || status == LocationReservationWorkflowState.NEEDS_REVIEW) {
+                rejected = true;
+                continue;
+            }
+            pending = true;
+        }
+        if (!pending && !rejected) return;
+        markInventoryClaimPending(record);
+        if (rejected) throw new RemoteClaimRejectedException();
+        throw new RemoteClaimPendingException();
+    }
+
+    private void markInventoryClaimPending(CheckoutPaymentProcessRecord record) {
+        transactions.executeWithoutResult(status -> {
+            BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(record.checkoutId())
+                    .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
+            if (checkout.state() == BuyerCheckoutState.PAID || checkout.state() == BuyerCheckoutState.FAILED
+                    || checkout.state() == BuyerCheckoutState.CANCELLED || checkout.state() == BuyerCheckoutState.EXPIRED) {
+                return;
+            }
+            Instant now = clock.instant();
+            for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(record.checkoutId())) {
+                if (order.state() != OrderState.PAID) {
+                    order.updateState(OrderState.INVENTORY_CLAIM_PENDING, record.attemptId(), now);
+                }
+            }
+            checkout.update(BuyerCheckoutState.INVENTORY_CLAIM_PENDING, checkout.totalWon(), now);
+        });
+    }
+
+    private static final class RemoteClaimPendingException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    private static final class RemoteClaimRejectedException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
     }
 
     private void recordFailure(CheckoutPaymentProcessRecord record, UUID leaseToken, RuntimeException failure) {

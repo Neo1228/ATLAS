@@ -36,7 +36,7 @@ public class CheckoutPaymentProcessRepository {
                     status = 'PENDING',
                     next_attempt_at = EXCLUDED.next_attempt_at,
                     updated_at = EXCLUDED.updated_at
-                WHERE checkout_payment_process.status <> 'DONE'
+                WHERE checkout_payment_process.status = 'PENDING'
                   AND checkout_payment_process.lease_token IS NULL
                 """, checkoutId, attemptId, outcome.name(), requiredSteps, Timestamp.from(now),
                 Timestamp.from(now), Timestamp.from(now));
@@ -67,6 +67,24 @@ public class CheckoutPaymentProcessRepository {
                 SET completed_steps = completed_steps | ?, updated_at = ?, last_error_code = NULL
                 WHERE checkout_id = ? AND status = 'PENDING' AND lease_token = ?
                 """, stepBit, Timestamp.from(now), checkoutId, leaseToken) == 1;
+    }
+
+    public boolean defer(UUID checkoutId, UUID leaseToken, Instant nextAttemptAt, Instant now) {
+        return jdbc.update("""
+                UPDATE checkout_payment_process
+                SET lease_token = NULL, lease_until = NULL, next_attempt_at = ?,
+                    attempts = GREATEST(attempts - 1, 0), last_error_code = 'REMOTE_CLAIM_PENDING', updated_at = ?
+                WHERE checkout_id = ? AND status = 'PENDING' AND lease_token = ?
+                """, Timestamp.from(nextAttemptAt), Timestamp.from(now), checkoutId, leaseToken) == 1;
+    }
+
+    public boolean abandon(UUID checkoutId, UUID leaseToken, String errorCode, Instant now) {
+        return jdbc.update("""
+                UPDATE checkout_payment_process
+                SET status = 'FAILED', lease_token = NULL, lease_until = NULL,
+                    last_error_code = ?, updated_at = ?
+                WHERE checkout_id = ? AND status = 'PENDING' AND lease_token = ?
+                """, errorCode, Timestamp.from(now), checkoutId, leaseToken) == 1;
     }
 
     public boolean markDone(UUID checkoutId, UUID leaseToken, Instant now) {
