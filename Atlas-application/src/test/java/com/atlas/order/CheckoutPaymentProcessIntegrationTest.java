@@ -104,11 +104,33 @@ class CheckoutPaymentProcessIntegrationTest {
         assertThat(pending.attempts()).isEqualTo(1);
         assertThat(pending.completedSteps()).isZero();
         assertThat(pending.lastErrorCode()).isNotBlank();
+        assertThat(processes.process(fixture.checkoutId())).isFalse();
 
         PaymentResponse attempt = payments.prepareCheckout(fixture.checkoutId(),
                 BigDecimal.valueOf(fixture.totalWon()));
         processes.schedule(fixture.checkoutId(), attempt.attemptId(), PaymentProcessOutcome.PAID, now);
         assertThat(processes.process(fixture.checkoutId())).isTrue();
+        assertThat(checkoutState(fixture.checkoutId())).isEqualTo(BuyerCheckoutState.PAID);
+    }
+
+    @Test
+    void replayingCompletedStepsAfterLostLeaseDoesNotRepeatFinancialEffects() {
+        TestCheckout fixture = createCheckout();
+        PaymentResponse attempt = payments.prepareCheckout(fixture.checkoutId(),
+                BigDecimal.valueOf(fixture.totalWon()));
+        processes.schedule(fixture.checkoutId(), attempt.attemptId(), PaymentProcessOutcome.PAID, Instant.now());
+        assertThat(processes.process(fixture.checkoutId())).isTrue();
+
+        jdbc.update("""
+                UPDATE checkout_payment_process
+                SET status = 'PENDING', completed_steps = 0, lease_token = NULL, lease_until = NULL,
+                    next_attempt_at = now() - interval '1 minute'
+                WHERE checkout_id = ?
+                """, fixture.checkoutId());
+        assertThat(processes.process(fixture.checkoutId())).isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM settlement_journal WHERE checkout_id = ? AND source_attempt_id = ?",
+                Integer.class, fixture.checkoutId(), attempt.attemptId())).isEqualTo(1);
         assertThat(checkoutState(fixture.checkoutId())).isEqualTo(BuyerCheckoutState.PAID);
     }
 

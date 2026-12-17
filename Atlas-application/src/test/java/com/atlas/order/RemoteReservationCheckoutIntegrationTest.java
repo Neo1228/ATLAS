@@ -381,6 +381,10 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         INVENTORY.enqueue(transitioned(reservationId, "CLAIMED"));
         assertThat(coordinator.claim(workflowId)).isEqualTo(
                 LocationReservationService.ClaimOutcome.CLAIMED);
+        jdbc.update("""
+                UPDATE checkout_payment_process SET next_attempt_at = now() - interval '1 second'
+                WHERE checkout_id = ?
+                """, reserved.checkoutId());
         assertThat(checkoutProcesses.process(reserved.checkoutId())).isTrue();
         assertThat(checkoutState(reserved.checkoutId())).isEqualTo("PAID");
         assertThat(jdbc.queryForObject(
