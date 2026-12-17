@@ -20,6 +20,9 @@ public interface ProductChangeEventService {
     /** 아직 나가지 않은 변경 행 수. */
     long unpublishedCount();
 
+    /** 아직 나가지 않은 변경 중 가장 오래된 행의 나이(초). backlog가 없으면 0. */
+    double oldestUnpublishedAgeSeconds();
+
     /** 나간 지 {@code retention}이 지난 행을 최대 {@code limit}개 지운다. */
     int purgePublished(Duration retention, int limit);
 }

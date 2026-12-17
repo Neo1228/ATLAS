@@ -26,6 +26,9 @@ public interface SettlementEntryEventService {
     /** cursor 뒤에 쌓인 항목 수(아직 xmin horizon 위에 있어 못 읽는 것 포함). */
     long lagEvents();
 
+    /** relay cursor 뒤에 남은 가장 오래된 항목 이벤트의 나이(초). backlog가 없으면 0. */
+    double oldestLagSeconds();
+
     /** 커밋됐지만 horizon 위에 있어 못 읽는 가장 오래된 항목의 나이(초). 없으면 0. */
     double stalledSeconds();
 }

@@ -584,6 +584,10 @@ atlas:
     bootstrap-servers: ${ATLAS_EVENT_DLQ_BOOTSTRAP_SERVERS:localhost:9092}
     # 운영자 API가 조회·replay할 수 있는 원본 topic 허용 목록. DLQ topic은 <topic>.dlq로 파생한다.
     allowed-topics: ${ATLAS_EVENT_DLQ_ALLOWED_TOPICS:atlas.settlement.ledger-entries,atlas.catalog.product-changes,atlas.notification.events,atlas.audit.events}
+    # P1 shadow 관측용 DLQ record 수와 가장 오래된 record 나이 gauge. 기본 꺼짐.
+    metrics:
+      enabled: ${ATLAS_EVENT_DLQ_METRICS_ENABLED:false}
+      interval: ${ATLAS_EVENT_DLQ_METRICS_INTERVAL:PT30S}
     # 브로커 topic 보관 정책 계약(기본 14일). 애플리케이션은 DLQ record를 자동 삭제하지 않는다.
     # 근거: 깨진 payload 조사·수정·replay에 영업일 기준 1주 이상이 필요하고, 기본 broker 보관(7일)과 업무 topic 보관(3일)보다
     # 길게 잡아 조사 중 원문이 먼저 사라지지 않게 하면서 무한 보관은 피한다. 운영 배포는 <topic>.dlq topic 생성 시

@@ -1,0 +1,323 @@
+{
+  "uid": "atlas-eda-health",
+  "title": "ATLAS EDA health",
+  "description": "P1 event path observability: relay oldest age, lag p99, DLQ age/count and mismatch.",
+  "tags": [
+    "atlas",
+    "eda",
+    "event-platform"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Relay oldest backlog age",
+      "description": "Outbox or event-log oldest unread age by path. Promotion threshold is 300 seconds.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(atlas_domain_audit_relay_oldest_lag_seconds)",
+          "legendFormat": "audit"
+        },
+        {
+          "refId": "B",
+          "expr": "max(atlas_settlement_entry_event_relay_oldest_lag_seconds)",
+          "legendFormat": "settlement"
+        },
+        {
+          "refId": "C",
+          "expr": "max(atlas_order_inventory_event_relay_oldest_lag_seconds)",
+          "legendFormat": "reservation"
+        },
+        {
+          "refId": "D",
+          "expr": "max(atlas_catalog_change_relay_oldest_unpublished_age_seconds)",
+          "legendFormat": "catalog"
+        },
+        {
+          "refId": "E",
+          "expr": "max(atlas_notification_relay_oldest_pending_age_seconds)",
+          "legendFormat": "notification"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Relay lag events",
+      "description": "Unread outbox or event-log rows behind relay cursors.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(atlas_domain_audit_relay_lag_events)",
+          "legendFormat": "audit"
+        },
+        {
+          "refId": "B",
+          "expr": "max(atlas_settlement_entry_event_relay_lag_events)",
+          "legendFormat": "settlement"
+        },
+        {
+          "refId": "C",
+          "expr": "max(atlas_order_inventory_event_relay_lag_events)",
+          "legendFormat": "reservation"
+        },
+        {
+          "refId": "D",
+          "expr": "max(atlas_catalog_change_relay_unpublished)",
+          "legendFormat": "catalog"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Projection and consumer lag p99",
+      "description": "P99 end-to-end lag timers, not offset lag counts.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(atlas_settlement_projection_lag_seconds_bucket[5m])))",
+          "legendFormat": "settlement projection"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(atlas_notification_consumer_end_to_end_seconds_bucket[5m])))",
+          "legendFormat": "notification e2e"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(catalog_search_index_lag_seconds_bucket[5m])))",
+          "legendFormat": "catalog search"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "DLQ oldest record age",
+      "description": "Oldest record age per DLQ topic when DLQ metrics are enabled.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (topic) (atlas_event_dlq_oldest_age_seconds)",
+          "legendFormat": "{{topic}}"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "DLQ records",
+      "description": "Retained DLQ record count per topic.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (topic) (atlas_event_dlq_records)",
+          "legendFormat": "{{topic}}"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Dead-lettered counters",
+      "description": "Cumulative dead-lettered records by consumer path.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(atlas_settlement_projection_events_dead_lettered_total)",
+          "legendFormat": "settlement"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(catalog_search_index_dead_lettered_total)",
+          "legendFormat": "catalog"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(atlas_notification_consumer_dead_lettered_total)",
+          "legendFormat": "notification"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Projection mismatch rows",
+      "description": "Projection checksum mismatch intervals recorded by settlement projection.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(atlas_settlement_projection_drift_rows)",
+          "legendFormat": "settlement drift rows"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Relay errors and inbox leases",
+      "description": "Relay failure rate and expired inbox lease count.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(atlas_settlement_entry_event_relay_failed_total[5m]))",
+          "legendFormat": "settlement relay failed/s"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(atlas_order_inventory_event_relay_failed_total[5m]))",
+          "legendFormat": "reservation relay failed/s"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(atlas_catalog_change_relay_failed_total[5m]))",
+          "legendFormat": "catalog relay failed/s"
+        },
+        {
+          "refId": "D",
+          "expr": "max(atlas_event_inbox_expired_leases)",
+          "legendFormat": "expired inbox leases"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      }
+    }
+  ]
+}

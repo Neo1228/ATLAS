@@ -81,6 +81,11 @@ public class SettlementProjectionServiceImpl implements SettlementProjectionServ
     }
 
     @Override
+    public long driftCount() {
+        return repository.driftCount();
+    }
+
+    @Override
     public SettlementProjectionResponse.Balance balance(UUID sellerId) {
         return repository.findBalance(sellerId)
                 .map(row -> new SettlementProjectionResponse.Balance(row.sellerId(), row.payableWon(),

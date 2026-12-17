@@ -243,6 +243,32 @@ groups:
           summary: "Event inbox has claims with expired leases"
           description: "At least one event_inbox row is CLAIMED with an expired lease for 5 minutes. A consumer may be stuck or repeatedly crashing before completing or releasing the event. Check the consumer log, Kafka lag, and the event inbox panel."
 
+      - alert: AtlasEventRelayBacklogOld
+        expr: |
+          (max(atlas_settlement_entry_event_relay_oldest_lag_seconds)
+          or max(atlas_order_inventory_event_relay_oldest_lag_seconds)
+          or max(atlas_catalog_change_relay_oldest_unpublished_age_seconds)
+          or max(atlas_notification_relay_oldest_pending_age_seconds)) > 300
+        for: 10m
+        keep_firing_for: 5m
+        labels:
+          severity: page
+          service: Atlas-application
+        annotations:
+          summary: "EDA relay backlog is older than 5 minutes"
+          description: "At least one outbox or event-log relay has an unread event older than 5 minutes for 10 minutes. Check the relay failure counter, broker connectivity, lease contention, and the oldest-lag gauge for the affected path. Do not promote that path to default while this alert fires."
+
+      - alert: AtlasEventDlqBacklogOld
+        expr: max by (topic) (atlas_event_dlq_oldest_age_seconds) > 300
+        for: 10m
+        keep_firing_for: 5m
+        labels:
+          severity: page
+          service: Atlas-application
+        annotations:
+          summary: "Dead-letter topic has a record older than 5 minutes"
+          description: "The oldest record in {{ $labels.topic }} is older than 5 minutes for 10 minutes. Check whether a contract-valid event reached the DLQ, inspect the poison record, and keep the affected path disabled from promotion until replay is verified."
+
   - name: load-shedding
     interval: 15s
     rules:

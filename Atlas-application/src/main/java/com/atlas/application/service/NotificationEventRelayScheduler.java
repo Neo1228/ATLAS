@@ -76,6 +76,11 @@ public class NotificationEventRelayScheduler {
         Gauge.builder("atlas.domain.audit.relay.oldest_lag_seconds", auditEvents,
                         repository -> repository.oldestLagSeconds(AUDIT_GROUP))
                 .baseUnit("seconds").description("감사 relay backlog 중 가장 오래된 이벤트의 나이").register(meters);
+        Gauge.builder("atlas.notification.relay.oldest_pending_age_seconds", notifications,
+                        service -> service.backlog().oldestPendingAge().toSeconds())
+                .baseUnit("seconds")
+                .description("Kafka relay를 기다리는 알림 outbox 중 가장 오래된 행의 나이")
+                .register(meters);
         Gauge.builder("atlas.domain.audit.relay.stalled_seconds", auditEvents,
                         DomainAuditEventRepository::stalledSeconds)
                 .baseUnit("seconds")

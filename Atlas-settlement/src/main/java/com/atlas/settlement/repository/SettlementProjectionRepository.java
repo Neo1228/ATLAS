@@ -113,6 +113,12 @@ public class SettlementProjectionRepository {
                 projected.entryHash());
     }
 
+    /** 투영 대사 불일치가 남아 있는 구간 수. shadow 대사 mismatch 지표다. */
+    public long driftCount() {
+        Long count = jdbc.queryForObject("SELECT count(*) FROM settlement_projection_drift", Long.class);
+        return count == null ? 0 : count;
+    }
+
     public Optional<SellerBalanceRecord> findBalance(UUID sellerId) {
         return jdbc.query("""
                 SELECT seller_id, payable_won, reserve_won, fee_won, last_event_seq, last_recorded_at

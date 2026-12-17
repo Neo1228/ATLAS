@@ -4,6 +4,7 @@ import com.atlas.settlement.dto.response.SettlementEntryEventResponse;
 import com.atlas.settlement.dto.response.SettlementProjectionResponse;
 import com.atlas.settlement.service.SettlementProjectionService;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PreDestroy;
@@ -71,6 +72,11 @@ public class SettlementEntryEventConsumer {
                 .minimumExpectedValue(Duration.ofMillis(1))
                 .maximumExpectedValue(Duration.ofMinutes(10))
                 .register(meters);
+        if (projection != null) {
+            Gauge.builder("atlas.settlement.projection.drift_rows", projection, SettlementProjectionService::driftCount)
+                    .description("투영 대사 불일치가 남아 있는 구간 수")
+                    .register(meters);
+        }
     }
 
     @KafkaListener(topics = "${atlas.settlement.projection.consumer.topic:atlas.settlement.ledger-entries}",

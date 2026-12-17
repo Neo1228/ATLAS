@@ -244,6 +244,19 @@ public class ReservationEventRepository {
         return lag == null ? 0L : lag;
     }
 
+    /** relay cursor 뒤에 남은 가장 오래된 이벤트의 나이(초). backlog가 없으면 0. */
+    @Transactional(readOnly = true)
+    public double oldestLagSeconds(String consumerGroup) {
+        validate(consumerGroup, 1);
+        Cursor cursor = cursor(consumerGroup);
+        Double seconds = jdbc.queryForObject("""
+                SELECT COALESCE(EXTRACT(EPOCH FROM (clock_timestamp() - MIN(e.occurred_at))), 0)::float8
+                FROM order_inventory_event e
+                WHERE (e.tx_id, e.event_seq) > (CAST(CAST(? AS text) AS xid8), ?)
+                """, Double.class, Long.toString(cursor.txId()), cursor.eventSeq());
+        return seconds == null ? 0.0 : Math.max(0.0, seconds);
+    }
+
     /**
      * 이미 커밋됐지만 xmin horizon 위에 있어 소비자가 아직 못 읽는 가장 오래된 이벤트의 나이(초). 없으면 0.
      * 값이 계속 커지면 오래 열린 트랜잭션이 horizon을 붙잡고 있다는 뜻이다.

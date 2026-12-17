@@ -18,6 +18,9 @@ public interface SettlementProjectionService {
      */
     SettlementProjectionResponse.Batch process(List<SettlementEntryEventResponse> messages);
 
+    /** 투영 대사 불일치가 남아 있는 구간 수. */
+    long driftCount();
+
     SettlementProjectionResponse.Balance balance(UUID sellerId);
 
     /** UTC 날짜 [from, to] 안의 합계. {@code to}가 {@code from}보다 앞이면 {@link IllegalArgumentException}이다. */
