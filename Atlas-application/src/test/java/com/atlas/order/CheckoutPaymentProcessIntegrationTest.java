@@ -19,6 +19,7 @@ import com.atlas.order.repository.CheckoutPaymentProcessRepository;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentProcessService;
+import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.payment.dto.response.PaymentResponse;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.support.SharedPostgresContainer;
@@ -56,6 +57,7 @@ class CheckoutPaymentProcessIntegrationTest {
     }
 
     @Autowired private CheckoutPaymentProcessService processes;
+    @Autowired private CheckoutPaymentService checkoutPayments;
     @Autowired private CheckoutPaymentProcessRepository processRepository;
     @Autowired private PaymentService payments;
     @Autowired private CartService carts;
@@ -132,6 +134,23 @@ class CheckoutPaymentProcessIntegrationTest {
                 "SELECT count(*) FROM settlement_journal WHERE checkout_id = ? AND source_attempt_id = ?",
                 Integer.class, fixture.checkoutId(), attempt.attemptId())).isEqualTo(1);
         assertThat(checkoutState(fixture.checkoutId())).isEqualTo(BuyerCheckoutState.PAID);
+    }
+
+    @Test
+    void localReservedCancellationCompletesThroughProcessManager() {
+        TestCheckout fixture = createCheckout();
+
+        CheckoutResponse cancelled = checkoutPayments.cancel(fixture.checkoutId(), "cancel-process-key");
+
+        assertThat(cancelled.state()).isEqualTo(BuyerCheckoutState.CANCELLED);
+        assertThat(checkoutState(fixture.checkoutId())).isEqualTo(BuyerCheckoutState.CANCELLED);
+        assertThat(jdbc.queryForObject("SELECT state FROM purchase_order WHERE order_id = ?",
+                String.class, fixture.orderId())).isEqualTo("CANCELLED");
+        assertThat(inventory.findReservations(fixture.orderId()))
+                .extracting(InventoryResponse.Reservation::status)
+                .containsOnly(ReservationStatus.RELEASED);
+        assertThat(processRepository.find(fixture.checkoutId()).orElseThrow().status())
+                .isEqualTo(PaymentProcessStatus.DONE);
     }
 
     @Test
