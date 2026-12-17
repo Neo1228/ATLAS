@@ -25,6 +25,7 @@ import com.atlas.inventory.repository.LocationRepository;
 import com.atlas.inventory.repository.StockRepository;
 import com.atlas.inventory.repository.ReservationRepository;
 import java.util.ArrayList;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -68,7 +69,7 @@ class InventoryServiceImplBatchTest {
             stored.addAll(saved);
             return saved;
         });
-        service = new InventoryServiceImpl(pools, reservations, stock, locations, inventoryReads, transactions);
+        service = new InventoryServiceImpl(pools, reservations, stock, locations, inventoryReads, transactions, Clock.systemUTC());
     }
 
     @Test

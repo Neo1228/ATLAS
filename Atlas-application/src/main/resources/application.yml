@@ -308,6 +308,15 @@ atlas:
       purge-batch-size: 500
       purge-initial-delay: PT5M
       purge-interval: PT10M
+  refund:
+    payment-process:
+      # P2 rollout switch. true면 환불 결과 적용을 도메인별 local transaction 단계로 나눈다.
+      enabled: ${ATLAS_REFUND_PAYMENT_PROCESS_ENABLED:true}
+      lease-duration: ${ATLAS_REFUND_PAYMENT_PROCESS_LEASE_DURATION:PT30S}
+      max-attempts: ${ATLAS_REFUND_PAYMENT_PROCESS_MAX_ATTEMPTS:8}
+      retry-base: ${ATLAS_REFUND_PAYMENT_PROCESS_RETRY_BASE:PT1S}
+      poll-interval: ${ATLAS_REFUND_PAYMENT_PROCESS_POLL_INTERVAL:PT1S}
+      batch-size: ${ATLAS_REFUND_PAYMENT_PROCESS_BATCH_SIZE:50}
   orders:
     expiry-poll-interval: PT1S
     expiry-sweep-batch-size: ${ATLAS_ORDERS_EXPIRY_SWEEP_BATCH_SIZE:100}

@@ -39,6 +39,8 @@ public interface InventoryService {
     InventoryResponse.Reservation release(UUID orderId);
     List<InventoryResponse.Reservation> releaseAll(UUID orderId);
     void restoreClaimed(UUID orderId, UUID sellerId, String skuId, int quantity);
+    /** 같은 idempotencyKey의 재실행은 재고 효과를 한 번만 적용한다. */
+    void restoreClaimed(UUID orderId, UUID sellerId, String skuId, int quantity, String idempotencyKey);
     InventoryResponse.Pool find(UUID sellerId, String skuId);
     List<InventoryResponse.Pool> findAll(UUID sellerId);
 }

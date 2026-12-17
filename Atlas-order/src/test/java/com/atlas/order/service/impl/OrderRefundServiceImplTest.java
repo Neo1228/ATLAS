@@ -578,7 +578,8 @@ class OrderRefundServiceImplTest {
             when(refunds.completedRefundedQuantitiesByOrder(orderId)).thenReturn(Map.of(itemId, 3));
             when(refunds.findSummary(orderId)).thenReturn(Optional.empty());
 
-            Object ledger = ReflectionTestUtils.getField(service, "refundLedger");
+            Object ledger = new OrderRefundServiceImpl.RefundLedger(orders, items, refunds, inventory, settlement,
+                    returns, Clock.fixed(NOW, ZoneOffset.UTC), Optional.of(restock));
             ReflectionTestUtils.invokeMethod(ledger, "apply", record);
 
             ArgumentCaptor<Map<UUID, Map<String, Integer>>> locations = ArgumentCaptor.forClass(Map.class);

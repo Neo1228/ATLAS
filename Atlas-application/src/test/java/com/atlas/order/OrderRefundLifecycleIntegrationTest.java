@@ -50,6 +50,7 @@ import com.atlas.order.service.OrderShipmentService;
 import com.atlas.order.repository.OrderRefundRepository;
 import com.atlas.order.service.OrderReturnService;
 import com.atlas.order.service.OrderService;
+import com.atlas.order.service.RefundPaymentProcessService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
@@ -80,7 +81,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
 @AutoConfigureMockMvc(addFilters = false)
-@SpringBootTest
+@SpringBootTest(properties = "atlas.refund.payment-process.enabled=true")
 class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
@@ -116,6 +117,7 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     private OrderShipmentService shipments;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private OrderRefundRepository refundRepository;
+    @Autowired private RefundPaymentProcessService refundProcesses;
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private AccountService accountService;
@@ -295,6 +297,55 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     }
 
     @Test
+    void refundProcessReplaysWithoutDuplicatingInventoryOrSettlement() {
+        Fixture fixture = paidOrder(2, 5, 125);
+        RefundResponse.Refund refund = refunds.refund(request(fixture.sellerId(), fixture.orderId(),
+                "refund-process-replay-key", fixture.orderItemId(), 1));
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM refund_payment_process WHERE refund_id = ?",
+                String.class, refund.refundId())).isEqualTo("DONE");
+        assertStock(fixture, 4, 1);
+        assertThat(journalCountForRefund(refund.refundId())).isEqualTo(1);
+
+        jdbc.update("""
+                UPDATE refund_payment_process
+                SET status = 'PENDING', completed_steps = 0, lease_token = NULL, lease_until = NULL,
+                    next_attempt_at = now() + interval '1 hour'
+                WHERE refund_id = ?
+                """, refund.refundId());
+        assertThat(refundProcesses.process(refund.refundId())).isFalse();
+        jdbc.update("""
+                UPDATE refund_payment_process SET next_attempt_at = now() - interval '1 minute'
+                WHERE refund_id = ?
+                """, refund.refundId());
+
+        assertThat(refundProcesses.process(refund.refundId())).isTrue();
+        assertStock(fixture, 4, 1);
+        assertThat(journalCountForRefund(refund.refundId())).isEqualTo(1);
+        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).status())
+                .isEqualTo(OrderRefundStatus.PARTIALLY_RECORDED);
+    }
+
+    @Test
+    void failedRefundProcessReleasesReservationWithoutRestoringStock() {
+        Fixture fixture = paidOrder(1, 5, 450);
+        queueRefundStatus("FAILED");
+
+        RefundResponse.Refund failed = refunds.refund(request(fixture.sellerId(), fixture.orderId(),
+                "refund-process-failed-key", fixture.orderItemId(), 1));
+
+        assertThat(failed.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.FAILED);
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM refund_payment_process WHERE refund_id = ?",
+                String.class, failed.refundId())).isEqualTo("DONE");
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM settlement_refund_reservation WHERE refund_id = ?",
+                String.class, failed.refundId())).isEqualTo("RELEASED");
+        assertStock(fixture, 4, 1);
+        assertThat(journalCountForRefund(failed.refundId())).isZero();
+    }
+
+    @Test
     void mixedInspectionRefundsOnlyPassedLineAndFailedQuantityRemainsUnavailable() {
         MultiItemFixture fixture = paidOrderWithTwoItems();
         deliver(fixture.sellerId(), fixture.orderId());
@@ -367,7 +418,7 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 new OrderRequest.Return.Item(fixture.orderItemId(), 1)))).isInstanceOf(OrderException.class);
     }
     @Test
-    void settlementFailureRollsBackRefundFinalizationAndRetainsPreparedInspectionForRetry() {
+    void settlementFailureKeepsRefundProcessPendingAndRecoveryRecordsJournalOnce() {
         Fixture fixture = paidOrder(1, 1, 125);
         deliver(fixture);
         String buyerRef = buyerRef(fixture.orderId());
@@ -391,23 +442,30 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 BEFORE INSERT ON settlement_entry
                 FOR EACH ROW EXECUTE FUNCTION fail_return_settlement()
                 """);
-        assertThatThrownBy(() -> returns.inspect(fixture.sellerId(), fixture.orderId(), created.returnId(), passed))
-                .isInstanceOf(RuntimeException.class);
+        ReturnResponse.OrderReturn recorded = returns.inspect(fixture.sellerId(), fixture.orderId(),
+                created.returnId(), passed);
         jdbc.execute("DROP TRIGGER IF EXISTS fail_return_settlement_trigger ON settlement_entry");
         jdbc.execute("DROP FUNCTION IF EXISTS fail_return_settlement()");
-        ReturnResponse.OrderReturn unchanged = returns.find(buyerRef, fixture.orderId(), created.returnId());
-        assertThat(unchanged.status()).isEqualTo(OrderReturnStatus.RECEIVED);
-        assertThat(unchanged.items().get(0).inspectionResult()).isEqualTo(OrderReturnInspectionResult.PASSED);
-        assertThat(unchanged.items().get(0).refundId()).isNotNull();
-        assertThat(unchanged.items().get(0).refundAmountWon()).isEqualTo(125L);
+        UUID refundId = recorded.items().get(0).refundId();
+        assertThat(recorded.items().get(0).inspectionResult())
+                .isEqualTo(OrderReturnInspectionResult.PASSED);
+        assertThat(recorded.items().get(0).refundId()).isNotNull();
+        assertThat(recorded.items().get(0).refundAmountWon()).isEqualTo(125L);
         assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
         assertThat(journalCountForOrder(fixture.orderId())).isZero();
-        assertStock(fixture, 0, 1);
-        ReturnResponse.OrderReturn retried = returns.inspect(fixture.sellerId(), fixture.orderId(), created.returnId(), passed);
-        assertThat(retried.status()).isEqualTo(OrderReturnStatus.REFUND_RECORDED);
-        assertThat(retried.items().get(0).refundId()).isEqualTo(unchanged.items().get(0).refundId());
-        assertThat(retried.items().get(0).refundAmountWon()).isEqualTo(unchanged.items().get(0).refundAmountWon());
-        assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM refund_payment_process WHERE refund_id = ?",
+                String.class, refundId)).isEqualTo("PENDING");
+        assertStock(fixture, 1, 0);
+        jdbc.update("""
+                UPDATE refund_payment_process SET next_attempt_at = now() - interval '1 second'
+                WHERE refund_id = ?
+                """, refundId);
+        assertThat(refundProcesses.process(refundId)).isTrue();
+        assertThat(journalCountForRefund(refundId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM refund_payment_process WHERE refund_id = ?",
+                String.class, refundId)).isEqualTo("DONE");
+        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).status())
+                .isEqualTo(OrderRefundStatus.FULLY_RECORDED);
     }
 
     @Test
@@ -1015,26 +1073,29 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 BEFORE INSERT ON settlement_entry
                 FOR EACH ROW EXECUTE FUNCTION fail_refund_settlement_entry()
                 """);
+        RefundResponse.Refund pending;
         try {
-            assertThatThrownBy(() -> refunds.refund(request))
-                    .isInstanceOf(RuntimeException.class);
+            pending = refunds.refund(request);
         } finally {
             jdbc.execute("DROP TRIGGER IF EXISTS fail_refund_settlement_entry_trigger ON settlement_entry");
             jdbc.execute("DROP FUNCTION IF EXISTS fail_refund_settlement_entry()");
         }
 
-        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).status()).isEqualTo(OrderRefundStatus.NONE);
-        assertStock(fixture, 4, 1);
+        assertThat(pending.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.COMPLETED);
+        assertStock(fixture, 5, 0);
         assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
-        assertThat(jdbc.queryForObject(
-                "SELECT payment_refund_status FROM order_refund_request WHERE idempotency_key = ?",
-                String.class, request.idempotencyKey())).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("""
+                SELECT status FROM refund_payment_process WHERE refund_id = ?
+                """, String.class, pending.refundId())).isEqualTo("PENDING");
         assertThat(journalCountForOrder(fixture.orderId())).isZero();
 
         RefundResponse.Refund recovered = refunds.refund(request);
         assertThat(recovered.status()).isEqualTo(OrderRefundStatus.FULLY_RECORDED);
         assertStock(fixture, 5, 0);
         assertThat(journalCountForRefund(recovered.refundId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT status FROM refund_payment_process WHERE refund_id = ?
+                """, String.class, recovered.refundId())).isEqualTo("DONE");
         assertThat(entriesForRefund(recovered.refundId())).containsExactly(
                 new Entry("PSP_CLEARING", "CREDIT", 450),
                 new Entry("SELLER_PAYABLE", "DEBIT", 450));

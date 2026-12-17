@@ -117,6 +117,8 @@ class EnumCheckConstraintContractTest {
             Map.entry("order_payment_process.status", PaymentProcessStatus.class),
             Map.entry("checkout_payment_process.outcome", PaymentProcessOutcome.class),
             Map.entry("checkout_payment_process.status", PaymentProcessStatus.class),
+            Map.entry("refund_payment_process.outcome", OrderRefundPaymentStatus.class),
+            Map.entry("refund_payment_process.status", PaymentProcessStatus.class),
             Map.entry("order_fulfillment.status", FulfillmentStatus.class),
             Map.entry("order_shipment.status", OrderShipmentStatus.class),
             Map.entry("order_return.return_status", OrderReturnStatus.class),
@@ -169,7 +171,8 @@ class EnumCheckConstraintContractTest {
             "assistant_message.role", Set.of("SYSTEM"),
             "subscription_invoice_attempt.status_after", Set.of("VOID"),
             "order_refund_request.refund_status", Set.of("NONE"),
-            "order_refund_summary.refund_status", Set.of("NONE"));
+            "order_refund_summary.refund_status", Set.of("NONE"),
+            "refund_payment_process.outcome", Set.of("NOT_APPLICABLE", "PENDING", "UNKNOWN"));
 
     /**
      * 값 집합 제약이 있지만 Java 가 그 값을 읽지 않고 SQL 안에서만 쓰는 컬럼. 이 컬럼을 Java 로 읽기 시작하면
