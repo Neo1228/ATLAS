@@ -122,6 +122,16 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         // 원격 재고 checkout은 승인까지만 진행한 뒤 claim을 확인하고 매입한다. 매입 뒤 재고 부족이 드러나면
         // 실제 청구 후 환불이 필요해지므로, 자금 이동 전에 재고를 판매 확정 상태로 만든다.
         boolean remote = checkoutHasRemoteReservation(checkoutId);
+        BuyerCheckout currentCheckout = transactions.execute(status -> checkouts.findById(checkoutId)
+                .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found")));
+        PaymentResponse preparedAttempt = null;
+        if (currentCheckout.state() == BuyerCheckoutState.RESERVED
+                || currentCheckout.state() == BuyerCheckoutState.PAYMENT_PENDING
+                || currentCheckout.state() == BuyerCheckoutState.PAYMENT_UNKNOWN) {
+            // payment attempt 준비는 payment 소유 transaction으로 분리한다.
+            preparedAttempt = payments.prepareCheckout(checkoutId, BigDecimal.valueOf(currentCheckout.totalWon()));
+        }
+        PaymentResponse attempt = preparedAttempt;
         BuyerCheckout prepared = transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
@@ -169,8 +179,9 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             }
             if (checkout.state() == BuyerCheckoutState.PAYMENT_PENDING
                     || checkout.state() == BuyerCheckoutState.PAYMENT_UNKNOWN) {
-                PaymentResponse attempt = payments.prepareCheckout(
-                        checkoutId, BigDecimal.valueOf(checkout.totalWon()));
+                if (attempt == null) {
+                    throw new OrderException(OrderException.Code.CONFLICT, "Checkout payment attempt was not prepared");
+                }
                 for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {
                     if (order.state() == OrderState.PAYMENT_SUBMITTED) {
                         order.updateState(OrderState.PAYMENT_SUBMITTED, attempt.attemptId(), clock.instant());
@@ -179,6 +190,11 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             }
             return checkout;
         });
+        if (attempt != null && prepared != null
+                && prepared.state() != BuyerCheckoutState.PAYMENT_PENDING
+                && prepared.state() != BuyerCheckoutState.PAYMENT_UNKNOWN) {
+            payments.abandonUnstartedCheckout(checkoutId);
+        }
         if (prepared != null && prepared.state() == BuyerCheckoutState.CANCEL_PENDING) {
             if (checkoutProcess != null && checkoutProcess.enabled()) {
                 completeCancellationProcess(prepared);
@@ -198,8 +214,8 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                     : payments.submitCheckout(checkoutId, BigDecimal.valueOf(prepared.totalWon()));
         } catch (PaymentException exception) {
             if (exception.code() == PaymentException.Code.PAYMENT_PROVIDER_DISABLED) {
-                PaymentResponse attempt = payments.findCheckout(checkoutId);
-                if (attempt == null || attempt.state() == PaymentState.NOT_STARTED) {
+                PaymentResponse existingAttempt = payments.findCheckout(checkoutId);
+                if (existingAttempt == null || existingAttempt.state() == PaymentState.NOT_STARTED) {
                     transactions.execute(status -> {
                         BuyerCheckout current = checkouts.findWithLockByCheckoutId(checkoutId)
                                 .orElseThrow(() -> new OrderException(
