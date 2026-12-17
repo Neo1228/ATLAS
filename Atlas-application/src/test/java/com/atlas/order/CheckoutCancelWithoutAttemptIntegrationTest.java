@@ -38,7 +38,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * 만들었다.
  */
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(properties = "atlas.checkout.payment-process.enabled=true")
 class CheckoutCancelWithoutAttemptIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();

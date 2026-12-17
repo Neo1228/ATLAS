@@ -348,6 +348,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                     "Checkout and Idempotency-Key required");
         }
         boolean[] fenced = {false};
+        boolean[] localProcessCancel = {false};
         BuyerCheckout marked = transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
@@ -367,6 +368,14 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                         order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
                     }
                     checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
+                    return checkout;
+                }
+                if (checkoutProcess != null && checkoutProcess.enabled()) {
+                    for (PurchaseOrder order : children) {
+                        order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
+                    }
+                    checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
+                    localProcessCancel[0] = true;
                     return checkout;
                 }
                 for (PurchaseOrder order : children) {
@@ -394,6 +403,11 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             return checkout;
         });
         if (fenced[0]) return toResponse(marked);
+        if (localProcessCancel[0]) {
+            checkoutProcess.schedule(checkoutId, null, PaymentProcessOutcome.CANCELLED, clock.instant());
+            checkoutProcess.process(checkoutId);
+            return find(checkoutId);
+        }
         if (marked.state() == BuyerCheckoutState.CANCELLED
                 || marked.state() == BuyerCheckoutState.FAILED
                 || marked.state() == BuyerCheckoutState.EXPIRED) {
@@ -894,7 +908,8 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
      * 않는다 — 잠금을 기다리는 사이 다른 흐름이 상태를 바꿨을 수 있다.
      */
     private BuyerCheckout closeCancellationWithoutProviderWork(UUID checkoutId, UUID leaseOwner) {
-        return Objects.requireNonNull(transactions.execute(status -> {
+        boolean[] processManaged = {false};
+        BuyerCheckout closed = Objects.requireNonNull(transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
             if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return checkout;
@@ -903,6 +918,10 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
             if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
                 // 원격 예약은 로컬 inventory.releaseAll 대상이 아니다. 호출자가 finishRemoteCancellation을 맡는다.
+                return checkout;
+            }
+            if (checkoutProcess != null && checkoutProcess.enabled()) {
+                processManaged[0] = true;
                 return checkout;
             }
             for (PurchaseOrder order : children) {
@@ -915,6 +934,10 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             checkout.update(BuyerCheckoutState.CANCELLED, checkout.totalWon(), now);
             return checkout;
         }));
+        if (!processManaged[0]) return closed;
+        checkoutProcess.schedule(checkoutId, null, PaymentProcessOutcome.CANCELLED, clock.instant());
+        checkoutProcess.process(checkoutId);
+        return Objects.requireNonNull(transactions.execute(status -> requireCheckout(checkoutId)));
     }
 
     private void releaseCouponReservation(PurchaseOrder order, Instant at) {

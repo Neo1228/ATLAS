@@ -27,6 +27,7 @@
    - finalize는 주문 local transaction으로 checkout·child order 상태와 fulfillment 갱신
    - owner 적용은 payment attempt 상태 확인으로 반복 실행 흡수
 3. 적용 대상은 로컬 checkout 전체와 원격 예약 checkout의 capture·비캡처 terminal 결과
+   - 로컬 예약 checkout의 구매자 취소와 provider 작업 없는 취소 마감도 checkout process manager의 CANCELLED 경로로 전환
    - 원격 예약 checkout의 claim 대기는 REMOTE_CLAIM defer, 비캡처 취소·거절은 REMOTE_RELEASE 뒤 finalize
    - `atlas.checkout.payment-process.enabled` 기본 `true`, `false`는 기존 단일 transaction rollback 경로
    - terminal이 아닌 결제 상태는 checkout·child order local 상태만 갱신
@@ -40,6 +41,7 @@
 | 로컬 checkout 정상 결제 | settlement, inventory, coupon, finalize, owner 적용 후 DONE |
 | 원격 예약 checkout capture | process manager 적용, claim 대기는 REMOTE_CLAIM defer |
 | 원격 예약 checkout 비캡처 취소와 거절 | REMOTE_RELEASE로 원격 취소·해제, 대기 중이면 defer, 완료 뒤 terminal finalize |
+| 로컬 예약 checkout 구매자 취소 | checkout·child order CANCEL_PENDING 뒤 INVENTORY, COUPON, FINALIZE 단계로 취소 |
 | 단계 예외 | PENDING과 lease 해제, backoff 재시도 |
 | lease 상실 | 기존 작업자 완료 표시 거부 |
 | 최대 시도 초과 | FAILED로 정지, 운영 확인 대상 |
@@ -60,5 +62,6 @@
 
 - `CheckoutPaymentProcessIntegrationTest`: capture 완료와 멱등 재호출, backoff 중 재진입 차단, 완료 표시 상실 가정 재실행의 원장 중복 0, 단계 실패 PENDING 복구, 취소 inventory 해제와 finalize 검증
 - `RemoteReservationCheckoutIntegrationTest`: 원격 capture defer 복구, 비캡처 취소 process의 원격 해제와 terminal finalize 검증
+- `CheckoutCancelWithoutAttemptIntegrationTest`, `CheckoutPaymentProcessIntegrationTest`: 로컬 예약 취소와 provider 작업 없는 취소 마감이 checkout process로 완료되는지 검증
 - 기존 checkout 회귀: BuyerFlow, SplitAllocation, SellerCoupon, RemoteReservation(claim 확정과 defer 복구 포함), CheckoutAmountOverflow, CheckoutBuyerHoldLimit, CheckoutCancelWithoutAttempt
 - schema 계약: BaselineSchema, EnumCheckConstraintContract, ModuleBoundary, ModularDataOwnership
