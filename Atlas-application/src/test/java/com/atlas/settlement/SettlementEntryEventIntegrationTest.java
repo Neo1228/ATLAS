@@ -3,8 +3,6 @@ package com.atlas.settlement;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.atlas.application.config.SettlementEntryEventConfiguration;
-import com.atlas.application.provider.event.EventBrokerPublishers;
 import com.atlas.settlement.dto.response.SettlementEntryEventResponse;
 import com.atlas.settlement.repository.SettlementEntryEventRepository;
 import com.atlas.settlement.service.SettlementEntryEventPublisher;
@@ -24,36 +22,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
-import org.apache.kafka.common.serialization.StringDeserializer;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 원장 항목 이벤트 outbox(V41)와 relay(ADR-0167)의 불변식: 트리거를 켜기 전에는 이벤트가 없고, 켠 뒤에는 판매자 항목마다
  * 정확히 하나, 열린 트랜잭션이 horizon 을 잡고 있으면 그 뒤에 커밋된 항목도 나가지 않고, 전송이 실패하면 cursor 가
- * 남아 재시도가 모두 다시 전달하며, 대사 값은 원장과 같고 같은 key 의 항목 뒤에 나간다.
+ * 남아 재시도가 모두 다시 전달하며, 대사 값은 원장과 같다.
  */
 @Testcontainers
 class SettlementEntryEventIntegrationTest {
-    private static final String TOPIC = "atlas.settlement.ledger-entries.test";
-    private static final JsonMapper MAPPER = JsonMapper.builder().build();
-
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
-    @Container
-    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.1");
 
     @Test
     void triggerIsOffAfterMigrationAndOnceEnabledWritesOneEventPerSellerEntry() {
@@ -84,34 +69,21 @@ class SettlementEntryEventIntegrationTest {
         ledger.jdbc.execute("ALTER TABLE settlement_entry_event DISABLE TRIGGER settlement_entry_event_append_only");
         ledger.jdbc.update("UPDATE settlement_entry_event SET occurred_at = clock_timestamp() - interval '5 minutes'");
         ledger.jdbc.execute("ALTER TABLE settlement_entry_event ENABLE TRIGGER settlement_entry_event_append_only");
-        String topic = TOPIC + ".relay";
 
-        try (Relay relay = new Relay(ledger, topic, Duration.ZERO)) {
-            assertThat(relay.service.oldestLagSeconds()).isGreaterThanOrEqualTo(299);
-            assertThat(relay.relay(relay.publisher)).isEqualTo(9);
-            assertThat(relay.service.lagEvents()).as("보낸 뒤 cursor 뒤에 남은 항목").isZero();
-            assertThat(relay.service.oldestLagSeconds()).isZero();
-            List<ConsumerRecord<String, String>> records = consume(topic, 12);
+        Relay relay = new Relay(ledger, Duration.ZERO);
+        assertThat(relay.service.oldestLagSeconds()).isGreaterThanOrEqualTo(299);
+        assertThat(relay.relay(relay.publisher)).isEqualTo(9);
+        assertThat(relay.service.lagEvents()).as("보낸 뒤 cursor 뒤에 남은 항목").isZero();
+        assertThat(relay.service.oldestLagSeconds()).isZero();
 
-            long entries = records.stream().filter(r -> kind(r).equals("ENTRY")).count();
-            assertThat(entries).isEqualTo(9);
-            Map<String, JsonNode> checksums = new HashMap<>();
-            for (int i = 0; i < records.size(); i++) {
-                ConsumerRecord<String, String> record = records.get(i);
-                if (!kind(record).equals("CHECKSUM")) continue;
-                checksums.put(record.key(), MAPPER.readTree(record.value()));
-                for (int j = i + 1; j < records.size(); j++) {
-                    assertThat(records.get(j).key().equals(record.key()) && kind(records.get(j)).equals("ENTRY"))
-                            .as("같은 key 의 항목은 대사 값보다 앞에 있다").isFalse();
-                }
-            }
-            // 대사 값 독립 계산: 판매자 귀속 3계정의 대변 합(지급 가능 + 수수료 + 보류) = 결제 총액
-            assertThat(checksums.get(sellerA.toString()).path("entryCount").asLong()).isEqualTo(6);
-            assertThat(checksums.get(sellerA.toString()).path("signedAmountWon").asLong()).isEqualTo(30_000);
-            assertThat(checksums.get(sellerB.toString()).path("signedAmountWon").asLong()).isEqualTo(30_000);
-            assertThat(checksums.get(sellerB.toString()).path("entryHash").asLong())
-                    .isEqualTo(ledger.hashOfSeller(sellerB));
-        }
+        assertThat(relay.publisher.entries).hasSize(9);
+        Map<UUID, SettlementEntryEventResponse.Checksum> checksums = new HashMap<>();
+        relay.publisher.checksums.forEach(c -> checksums.put(c.sellerId(), c));
+        // 대사 값 독립 계산: 판매자 귀속 3계정의 대변 합(지급 가능 + 수수료 + 보류) = 결제 총액
+        assertThat(checksums.get(sellerA).entryCount()).isEqualTo(6);
+        assertThat(checksums.get(sellerA).signedAmountWon()).isEqualTo(30_000);
+        assertThat(checksums.get(sellerB).signedAmountWon()).isEqualTo(30_000);
+        assertThat(checksums.get(sellerB).entryHash()).isEqualTo(ledger.hashOfSeller(sellerB));
     }
 
     @Test
@@ -121,28 +93,26 @@ class SettlementEntryEventIntegrationTest {
         UUID seller = UUID.randomUUID();
         ledger.insertCapture(seller, 10_000, 300, 500);
         ledger.insertCapture(seller, 20_000, 600, 1_000);
-        String topic = TOPIC + ".retry";
 
-        try (Relay relay = new Relay(ledger, topic, Duration.ofHours(1))) {
-            SettlementEntryEventPublisher real = relay.publisher;
-            boolean[] failed = {false};
-            SettlementEntryEventPublisher failingOnce = (entries, checksums) -> {
-                real.publish(entries, checksums);
-                if (!failed[0]) {
-                    failed[0] = true;
-                    throw new IllegalStateException("ack 는 받았지만 cursor 전진 전에 죽은 relay");
-                }
-            };
-            assertThatThrownBy(() -> relay.relay(failingOnce))
-                    .isInstanceOf(IllegalStateException.class);
-            assertThat(relay.service.lagEvents()).as("실패하면 cursor 는 그대로").isEqualTo(6);
+        Relay relay = new Relay(ledger, Duration.ofHours(1));
+        RecordingPublisher real = relay.publisher;
+        boolean[] failed = {false};
+        SettlementEntryEventPublisher failingOnce = (entries, checksums) -> {
+            real.publish(entries, checksums);
+            if (!failed[0]) {
+                failed[0] = true;
+                throw new IllegalStateException("ack 는 받았지만 cursor 전진 전에 죽은 relay");
+            }
+        };
+        assertThatThrownBy(() -> relay.relay(failingOnce))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(relay.service.lagEvents()).as("실패하면 cursor 는 그대로").isEqualTo(6);
 
-            assertThat(relay.relay(failingOnce)).isEqualTo(6);
-            assertThat(relay.service.lagEvents()).isZero();
-            List<ConsumerRecord<String, String>> records = consume(topic, 12);
-            assertThat(records.stream().map(r -> eventId(r)).distinct().count()).as("중복은 있어도 유실은 없다").isEqualTo(6);
-            assertThat(records).hasSize(12);
-        }
+        assertThat(relay.relay(failingOnce)).isEqualTo(6);
+        assertThat(relay.service.lagEvents()).isZero();
+        assertThat(real.entries.stream().map(SettlementEntryEventResponse.Entry::ledgerEntryId).distinct().count())
+                .as("중복은 있어도 유실은 없다").isEqualTo(6);
+        assertThat(real.entries).hasSize(12);
     }
 
     @Test
@@ -150,10 +120,9 @@ class SettlementEntryEventIntegrationTest {
         Ledger ledger = new Ledger();
         ledger.enableTrigger();
         UUID seller = UUID.randomUUID();
-        String topic = TOPIC + ".horizon";
 
-        try (Relay relay = new Relay(ledger, topic, Duration.ofHours(1));
-                Connection open = ledger.dataSource.getConnection()) {
+        Relay relay = new Relay(ledger, Duration.ofHours(1));
+        try (Connection open = ledger.dataSource.getConnection()) {
             open.setAutoCommit(false);
             ledger.insertCapture(open, seller, 10_000, 300, 500);   // xid 가 먼저 배정되고 아직 커밋 전
             ledger.insertCapture(seller, 20_000, 600, 1_000);       // 나중 xid, 먼저 커밋
@@ -165,7 +134,6 @@ class SettlementEntryEventIntegrationTest {
             assertThat(relay.service.lagEvents()).isZero();
         }
     }
-
 
     @Test
     void coverageAuditCountsEntriesWrittenWhileTheTriggerWasOff() {
@@ -186,57 +154,32 @@ class SettlementEntryEventIntegrationTest {
                 .as("켠 뒤의 항목은 이벤트가 있다. 겹침 구간이 앞 항목 3건을 다시 세므로 3").isEqualTo(3);
     }
 
-    private static String kind(ConsumerRecord<String, String> record) {
-        return MAPPER.readTree(record.value()).path("kind").asString();
-    }
+    /** 보낸 항목과 대사 값을 메모리에 모으는 publisher. Kafka 직렬화는 EventBrokerPublishers 단위 시험이 맡는다. */
+    private static final class RecordingPublisher implements SettlementEntryEventPublisher {
+        final List<SettlementEntryEventResponse.Entry> entries = new ArrayList<>();
+        final List<SettlementEntryEventResponse.Checksum> checksums = new ArrayList<>();
 
-    private static String eventId(ConsumerRecord<String, String> record) {
-        return MAPPER.readTree(record.value()).path("ledgerEntryId").asString();
-    }
-
-    private static List<ConsumerRecord<String, String>> consume(String topic, int expected) {
-        Map<String, Object> config = Map.of(
-                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
-                ConsumerConfig.GROUP_ID_CONFIG, "relay-test-" + UUID.randomUUID(),
-                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
-                ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false,
-                ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
-                ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-        List<ConsumerRecord<String, String>> records = new ArrayList<>();
-        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(config)) {
-            consumer.subscribe(List.of(topic));
-            long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-            while (records.size() < expected && System.nanoTime() < deadline) {
-                consumer.poll(Duration.ofMillis(500)).forEach(records::add);
-            }
+        @Override
+        public void publish(List<SettlementEntryEventResponse.Entry> sent,
+                List<SettlementEntryEventResponse.Checksum> sentChecksums) {
+            entries.addAll(sent);
+            checksums.addAll(sentChecksums);
         }
-        return records;
     }
 
-    /** relay 한 벌: producer, publisher, service. */
-    private static final class Relay implements AutoCloseable {
+    /** relay 한 벌: publisher, service. */
+    private static final class Relay {
         final SettlementEntryEventServiceImpl service;
-        final EventBrokerPublishers.Settlement publisher;
-        final DefaultKafkaProducerFactory<String, String> producers;
+        final RecordingPublisher publisher = new RecordingPublisher();
         final Duration checksumInterval;
 
-        Relay(Ledger ledger, String topic, Duration checksumInterval) {
-            SettlementEntryEventConfiguration configuration = new SettlementEntryEventConfiguration();
-            this.producers = configuration.settlementEntryEventProducerFactory(
-                    KAFKA.getBootstrapServers(), Duration.ofSeconds(10));
-            this.publisher = new EventBrokerPublishers.Settlement(
-                    configuration.settlementEntryEventKafkaTemplate(producers), topic, Duration.ofSeconds(10));
+        Relay(Ledger ledger, Duration checksumInterval) {
             this.service = new SettlementEntryEventServiceImpl(new SettlementEntryEventRepository(ledger.jdbc));
             this.checksumInterval = checksumInterval;
         }
 
         int relay(SettlementEntryEventPublisher target) {
             return service.relay(100, Duration.ofSeconds(30), checksumInterval, target);
-        }
-
-        @Override
-        public void close() {
-            producers.destroy();
         }
     }
 

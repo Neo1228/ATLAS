@@ -9,13 +9,11 @@ import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /** SKU 등록 뒤 inventory pool 생성 outbox를 재개하는 worker. */
 @Component
-@ConditionalOnProperty(name = "atlas.catalog.inventory-pool-outbox.worker-enabled", havingValue = "true")
 public class ProductInventoryPoolOutboxScheduler {
     private static final Logger LOGGER = LoggerFactory.getLogger(ProductInventoryPoolOutboxScheduler.class);
     private final ProductInventoryPoolOutboxService outbox;

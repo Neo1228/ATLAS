@@ -376,14 +376,14 @@ public class PaymentServiceImpl implements PaymentService {
         return attempt == null ? null : toResponse(attempt);
     }
     @Override
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.REQUIRED)
     public void prohibitNewCheckoutCapture(UUID checkoutId) {
         if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId is required");
         repository.findWithLockByCheckoutId(checkoutId).ifPresent(this::prohibitNewCapture);
     }
 
     @Override
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.REQUIRED)
     public void prohibitNewOrderCapture(UUID orderId) {
         if (orderId == null) throw Preconditions.invalidRequest("orderId is required");
         repository.findWithLockByOrderId(orderId).ifPresent(this::prohibitNewCapture);

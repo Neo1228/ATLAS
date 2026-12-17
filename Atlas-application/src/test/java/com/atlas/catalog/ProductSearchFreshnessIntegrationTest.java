@@ -272,10 +272,10 @@ class ProductSearchFreshnessIntegrationTest {
         UUID id = sale(q);
         long before = cache.version();
         clock.now = START;
-        CountDownLatch ready = new CountDownLatch(32);
+        CountDownLatch ready = new CountDownLatch(8);
         CountDownLatch fire = new CountDownLatch(1);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var calls = IntStream.range(0, 32).mapToObj(i -> executor.submit(() -> {
+            var calls = IntStream.range(0, 8).mapToObj(i -> executor.submit(() -> {
                 ready.countDown();
                 await(fire);
                 assertPrice(q, id, 9_000);

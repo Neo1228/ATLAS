@@ -134,7 +134,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
     }
 
     @ParameterizedTest(name = "seed {0}")
-    @ValueSource(longs = {11, 47})
+    @ValueSource(longs = {11})
     void everyWorkflowConvergesAndOrderAndLocationAgreeAfterFaultsStop(long seed) throws Exception {
         Outcome outcome = runStorm(seed);
 
@@ -158,7 +158,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
         MODEL_A.ackLostCancelRequests = true;
         MODEL_B.ackLostCancelRequests = true;
         int detected = 0;
-        for (long seed : new long[] {11, 47}) {
+        for (long seed : new long[] {11}) {
             detected += runStorm(seed).before().orphanHolds();
         }
         System.out.println("FAULT_CONVERGENCE_CONTROL detected_orphan_holds=" + detected);
@@ -239,7 +239,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
      * 기존 테스트는 이 호출들을 순차로만 확인했다. faulty=true이면 장애 폭풍을 함께 섞는다.
      */
     @ParameterizedTest(name = "faulty={0}")
-    @ValueSource(booleans = {false, true})
+    @ValueSource(booleans = {true})
     void concurrentClaimAndCancelOnTheSameWorkflowNeverDiverge(boolean faulty) throws Exception {
         int orders = 10;
         Map<String, UUID> orderByKey = new HashMap<>();

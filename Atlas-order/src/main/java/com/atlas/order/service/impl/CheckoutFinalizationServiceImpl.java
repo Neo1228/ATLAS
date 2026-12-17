@@ -93,7 +93,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         this.clock = Objects.requireNonNull(clock);
     }
 
-    @Autowired(required = false)
+    @Autowired
     void setCheckoutPaymentProcessService(CheckoutPaymentProcessService checkoutProcess) {
         this.checkoutProcess = checkoutProcess;
     }
@@ -230,25 +230,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         // NEEDS_REVIEW는 운영자가 정리할 terminal workflow다. checkout을 계속 PENDING으로 두면
         // finalizer queue head를 영구 점유하므로 주문은 FAILED로 닫고 workflow만 운영자에게 남긴다.
         if (!terminal) return;
-        if (finishFailedCheckout(checkoutId, leaseOwner)) return;
-        transactions.execute(status -> {
-            BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
-                    .orElseThrow(() -> new OrderException(
-                            OrderException.Code.NOT_FOUND, "Buyer checkout not found"));
-            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return null;
-            if (checkout.state() != BuyerCheckoutState.RESERVATION_PENDING) return null;
-            Instant now = clock.instant();
-            for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {
-                if (order.state() == OrderState.RESERVATION_PENDING) {
-                    if (order.sellerCouponId() != null) {
-                        sellerCoupons.releaseRedemption(order.sellerId(), order.sellerCouponId(), order.orderId(), now);
-                    }
-                    order.updateState(OrderState.FAILED, order.paymentAttemptId(), now);
-                }
-            }
-            checkout.update(BuyerCheckoutState.FAILED, checkout.totalWon(), now);
-            return null;
-        });
+        finishFailedCheckout(checkoutId, leaseOwner);
     }
 
     @Override
@@ -263,7 +245,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
                         orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId));
                 if (children == null || children.isEmpty()
                         || children.stream().anyMatch(order -> order.reservationWorkflowId() == null)) {
-                    failWithoutWorkflow(checkoutId, owner);
+                    finishFailedCheckout(checkoutId, owner);
                     finalized++;
                     continue;
                 }
@@ -305,30 +287,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     }
 
     /** workflow mapping 없이 남은 checkout은 재시도로 복구할 수 없으므로 주문과 함께 terminal 실패로 정리한다. */
-    private void failWithoutWorkflow(UUID checkoutId, UUID leaseOwner) {
-        if (finishFailedCheckout(checkoutId, leaseOwner)) return;
-        transactions.execute(status -> {
-            BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
-                    .orElseThrow(() -> new OrderException(
-                            OrderException.Code.NOT_FOUND, "Buyer checkout not found"));
-            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return null;
-            if (checkout.state() != BuyerCheckoutState.RESERVATION_PENDING) return null;
-            Instant now = clock.instant();
-            for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {
-                if (order.state() == OrderState.RESERVATION_PENDING) {
-                    if (order.sellerCouponId() != null) {
-                        sellerCoupons.releaseRedemption(order.sellerId(), order.sellerCouponId(), order.orderId(), now);
-                    }
-                    order.updateState(OrderState.FAILED, order.paymentAttemptId(), now);
-                }
-            }
-            checkout.update(BuyerCheckoutState.FAILED, checkout.totalWon(), now);
-            return null;
-        });
-    }
-
-    private boolean finishFailedCheckout(UUID checkoutId, UUID leaseOwner) {
-        if (checkoutProcess == null || !checkoutProcess.enabled()) return false;
+    private void finishFailedCheckout(UUID checkoutId, UUID leaseOwner) {
         Boolean active = transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(
@@ -336,10 +295,9 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
             if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return false;
             return checkout.state() == BuyerCheckoutState.RESERVATION_PENDING;
         });
-        if (!Boolean.TRUE.equals(active)) return true;
+        if (!Boolean.TRUE.equals(active)) return;
         checkoutProcess.schedule(checkoutId, null, PaymentProcessOutcome.FAILED, clock.instant());
         checkoutProcess.process(checkoutId);
-        return true;
     }
 
     private void logFailure(String stage, UUID checkoutId, RuntimeException failure) {

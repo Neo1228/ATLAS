@@ -32,7 +32,6 @@ import com.atlas.order.service.LocationRestockService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.RefundPaymentOutboxService;
 import com.atlas.order.service.RefundPaymentProcessService;
-import com.atlas.order.service.RefundPaymentPreparationService;
 import com.atlas.payment.dto.response.PaymentDisputeHoldResponse;
 import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
 import com.atlas.payment.dto.response.PaymentRefundResponse;
@@ -93,7 +92,6 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     private RefundPaymentProcessService refundProcess;
     private RefundPaymentOutboxService refundOutbox;
     private boolean resultEventAsyncDelivery;
-    private RefundPaymentPreparationService preparationService;
 
 
     public OrderRefundServiceImpl(PlatformTransactionManager transactionManager, OrderRepository orders,
@@ -127,7 +125,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         this.clock = Objects.requireNonNull(clock);
         this.claimRefunds = new ClaimRejectedRefund(orders, items, refunds, payments, settlement, clock,
                 transactions);
-        this.providerAdjustments = new ProviderAdjustment(orders, refunds, payments, settlement, transactions);
+        this.providerAdjustments = new ProviderAdjustment(orders, refunds, payments, settlement);
     }
 
     @Autowired(required = false)
@@ -144,11 +142,6 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     void setResultEventAsyncDelivery(
             @Value("${atlas.refund.result-event.async-delivery:false}") boolean resultEventAsyncDelivery) {
         this.resultEventAsyncDelivery = resultEventAsyncDelivery;
-    }
-
-    @Autowired(required = false)
-    void setRefundPaymentPreparationService(RefundPaymentPreparationService preparationService) {
-        this.preparationService = preparationService;
     }
 
     @Override
@@ -296,9 +289,8 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         // 예약 시점에 고정한 payment key 를 그대로 쓴다. 다시 유도하면 다른 규칙으로
         // 만든 행이 새 송금 작업을 만들 수 있다.
         String paymentKey = refunds.paymentIdempotencyKey(reserved.refundId());
-        if (preparationService != null && preparationService.enabled()
-                && refunds.paymentOperationId(reserved.refundId()).isEmpty()) {
-            return response(reserved, currentStatus, null);
+        if (refunds.paymentOperationId(reserved.refundId()).isEmpty()) {
+            currentStatus = prepareRefundPayment(reserved, order, paymentKey);
         }
         if (refundOutbox != null && refundOutbox.enabled()
                 && currentStatus != OrderRefundPaymentStatus.COMPLETED
@@ -326,24 +318,16 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             // 재시도 가능한 코드는 상태를 바꾸지 않고 그대로 올려, 같은 반품 검수를 다시
             // 호출하면 새 송금 시도가 나가게 한다.
             if (!isRetryableProviderFailure(exception)) {
-                boolean[] processManaged = {false};
-                transactions.execute(status -> {
+                // 위에서 payment operation 을 준비했으므로 operation id 는 항상 있다. 예약 해제는 process
+                // manager 가 FAILED 를 받아 자기 transaction 에서 한 번만 처리한다.
+                UUID operationId = refunds.paymentOperationId(reserved.refundId())
+                        .orElseThrow(() -> conflict("Order refund has no prepared payment operation"));
+                transactions.executeWithoutResult(status -> {
                     refunds.updatePaymentStatus(reserved.refundId(), OrderRefundPaymentStatus.FAILED);
-                    UUID operationId = refunds.paymentOperationId(reserved.refundId()).orElse(null);
-                    if (refundProcess != null && refundProcess.enabled() && operationId != null) {
-                        refundProcess.schedule(reserved.refundId(), operationId,
-                                OrderRefundPaymentStatus.FAILED, clock.instant());
-                        processManaged[0] = true;
-                    } else {
-                        settlement.releaseRefundReservation(new SettlementPostingRequest.Refund(
-                                reserved.orderId(), reserved.refundId(), reserved.sellerId(),
-                                reserved.recordedAmountWon()));
-                    }
-                    return null;
+                    refundProcess.schedule(reserved.refundId(), operationId,
+                            OrderRefundPaymentStatus.FAILED, clock.instant());
                 });
-                if (processManaged[0]) {
-                    refundProcess.process(reserved.refundId());
-                }
+                refundProcess.process(reserved.refundId());
             }
             throw exception;
         }
@@ -351,6 +335,31 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             throw conflict("PayPal refund facts do not match the order refund request");
         }
         return finalizeRefund(payment.refundOperationId(), () -> reserved);
+    }
+
+    /**
+     * 환불 요청 commit 뒤 payment operation 을 준비하고 settlement 예약을 건다. 각 호출은 자기 transaction
+     * 이고 요청의 payment key 로 멱등이다. 중간에 죽어도 같은 key 의 재시도가 submitReserved 로 여기에 다시 온다.
+     * 순서는 payment 준비, settlement 예약, 주문 쪽 연결이다. 예약 없이 연결된 행은 생기지 않는다.
+     */
+    private OrderRefundPaymentStatus prepareRefundPayment(RefundRecord reserved, PurchaseOrder order,
+            String paymentKey) {
+        PaymentRefundResponse payment = order.checkoutId() == null
+                ? payments.prepareRefundOrder(order.orderId(), paymentKey, reserved.recordedAmountWon())
+                : payments.prepareRefundCheckout(order.checkoutId(), paymentKey, reserved.recordedAmountWon());
+        if (payment == null || payment.refundOperationId() == null) {
+            throw conflict("Refund payment operation was not prepared");
+        }
+        settlement.reserveRefund(new SettlementPostingRequest.Refund(
+                reserved.orderId(), reserved.refundId(), reserved.sellerId(), reserved.recordedAmountWon()));
+        UUID operationId = payment.refundOperationId();
+        OrderRefundPaymentStatus prepared = refundStatus(payment.status());
+        transactions.executeWithoutResult(status -> {
+            refunds.linkPaymentOperation(reserved.refundId(), operationId);
+            refunds.updatePaymentStatus(reserved.refundId(), prepared);
+            refunds.completePreparation(reserved.refundId(), clock.instant());
+        });
+        return refunds.paymentStatus(reserved.refundId());
     }
 
     private RefundRecord reserveRefund(OrderRequest.Refund request, UUID returnId) {
@@ -494,19 +503,11 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 refunds.insertRequestItem(refundId, line.orderItemId(), line.quantity(),
                         cancellationLocations.get(line.orderItemId()));
             }
+            // 이 transaction 은 주문 경계(요청 행, 품목 행)만 쓴다. payment operation 준비와 settlement 예약은
+            // commit 뒤 별도 단계가 맡는다. 준비 행을 같은 transaction 에 남겨 commit 직후 죽어도 준비 worker 가
+            // 이어 가고, 호출자는 submitReserved 에서 곧바로 같은 준비를 실행한 뒤 행을 DONE 으로 만든다.
             if (refunds.paymentStatus(refundId) != OrderRefundPaymentStatus.NOT_APPLICABLE) {
-                if (preparationService != null && preparationService.enabled()) {
-                    refunds.insertPreparation(refundId, createdAt);
-                } else {
-                    PaymentRefundResponse payment = order.checkoutId() == null
-                            ? payments.prepareRefundOrder(orderId, paymentKey, recordedAmountWon)
-                            : payments.prepareRefundCheckout(
-                                    order.checkoutId(), paymentKey, recordedAmountWon);
-                    refunds.linkPaymentOperation(refundId, payment.refundOperationId());
-                    refunds.updatePaymentStatus(refundId, refundStatus(payment.status()));
-                    settlement.reserveRefund(new SettlementPostingRequest.Refund(
-                            orderId, refundId, sellerId, recordedAmountWon));
-                }
+                refunds.insertPreparation(refundId, createdAt);
             }
             return refunds.findByRefundId(refundId)
                     .orElseThrow(() -> new IllegalStateException("Refund request was not persisted"));
@@ -550,36 +551,34 @@ public class OrderRefundServiceImpl implements OrderRefundService {
      */
     private RefundResponse.Refund finalizeRefund(UUID paymentOperationId, Supplier<RefundRecord> reservedRequest) {
         record Finalized(UUID refundId, String providerRefundId, boolean processScheduled) { }
+        // payment 사실은 order transaction 밖에서 먼저 읽는다. 읽은 뒤 상태가 더 진행돼도 아래에서 터미널 상태를
+        // 되돌리지 않으므로 안전하다.
+        PaymentRefundResponse payment = payments.findRefundOperation(paymentOperationId);
+        boolean factsPresent = payment != null;
+        long paidWon = factsPresent ? payment.amountWon() : 0;
+        String currency = factsPresent ? payment.currency() : null;
+        String providerRefundId = factsPresent ? payment.providerRefundId() : null;
+        OrderRefundPaymentStatus observed = factsPresent ? refundStatus(payment.status()) : null;
         Finalized finalized = Objects.requireNonNull(transactions.execute(transaction -> {
-            PaymentRefundResponse payment = payments.findRefundOperation(paymentOperationId);
             RefundRecord reserved = reservedRequest.get();
-            if (payment == null || payment.amountWon() != reserved.recordedAmountWon()
-                    || !"KRW".equals(payment.currency())) {
+            if (!factsPresent || paidWon != reserved.recordedAmountWon() || !"KRW".equals(currency)) {
                 throw conflict("PayPal refund facts do not match the order refund request");
             }
             refunds.linkPaymentOperation(reserved.refundId(), paymentOperationId);
-            boolean changed = refunds.updatePaymentStatus(reserved.refundId(), refundStatus(payment.status()));
+            OrderRefundPaymentStatus recorded = refunds.paymentStatus(reserved.refundId());
+            boolean regresses = recorded == OrderRefundPaymentStatus.FAILED
+                    && observed != OrderRefundPaymentStatus.FAILED;
+            if (!regresses) refunds.updatePaymentStatus(reserved.refundId(), observed);
             OrderRefundPaymentStatus currentStatus = refunds.paymentStatus(reserved.refundId());
             RefundRecord current = refunds.findByRefundId(reserved.refundId())
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND,
                             "Order refund request not found"));
             boolean terminal = currentStatus == OrderRefundPaymentStatus.COMPLETED
                     || currentStatus == OrderRefundPaymentStatus.FAILED;
-            boolean useProcess = terminal && refundProcess != null && refundProcess.enabled();
-            if (useProcess) {
+            if (terminal) {
                 refundProcess.schedule(current.refundId(), paymentOperationId, currentStatus, clock.instant());
-            } else {
-                if (changed && currentStatus == OrderRefundPaymentStatus.COMPLETED) {
-                    new RefundLedger(orders, items, refunds, inventory, settlement, returns, clock, restockService)
-                            .apply(current);
-                } else if (currentStatus == OrderRefundPaymentStatus.FAILED) {
-                    settlement.releaseRefundReservation(new SettlementPostingRequest.Refund(
-                            current.orderId(), current.refundId(), current.sellerId(),
-                            current.recordedAmountWon()));
-                }
-                if (terminal) payments.markRefundApplied(paymentOperationId);
             }
-            return new Finalized(current.refundId(), payment.providerRefundId(), useProcess);
+            return new Finalized(current.refundId(), providerRefundId, terminal);
         }));
         if (finalized.processScheduled()) refundProcess.process(finalized.refundId());
         RefundRecord updated = refunds.findByRefundId(finalized.refundId())
@@ -940,60 +939,59 @@ private static final class ProviderAdjustment {
     private final OrderRefundRepository refunds;
     private final PaymentService payments;
     private final SettlementService settlement;
-    private final TransactionTemplate transactions;
 
     ProviderAdjustment(OrderRepository orders, OrderRefundRepository refunds, PaymentService payments,
-            SettlementService settlement, TransactionTemplate transactions) {
+            SettlementService settlement) {
         this.orders = orders;
         this.refunds = refunds;
         this.payments = payments;
         this.settlement = settlement;
-        this.transactions = transactions;
     }
 
     public void applyProviderAdjustment(UUID adjustmentId) {
         if (adjustmentId == null) throw Errors.invalidRequest("Provider adjustment id is required");
-        transactions.executeWithoutResult(transaction -> {
-            PaymentProviderAdjustmentResponse adjustment = payments.findProviderAdjustment(adjustmentId);
-            if (adjustment.status() != ProviderAdjustmentStatus.POSTING) return;
-            List<PurchaseOrder> owners = adjustment.orderId() != null
-                    ? orders.findById(adjustment.orderId()).map(List::of).orElse(List.of())
-                    : orders.findAllByCheckoutIdOrderBySellerIdAsc(adjustment.checkoutId());
-            if (owners.size() != 1) {
-                // 여러 판매자가 한 capture 를 나눠 가졌으면 provider 금액을 누구에게서 뺄지 정할 근거가 사건에 없다.
-                payments.markProviderAdjustmentForReview(adjustmentId,
-                        owners.isEmpty() ? "OWNER_ORDER_MISSING" : "MULTI_SELLER_CAPTURE");
-                return;
-            }
-            PurchaseOrder order = owners.getFirst();
-            if (adjustment.kind() == ProviderAdjustmentKind.CREDIT_BACK) {
-                // 되돌리는 역전의 환불 분개를 반대 방향으로 옮긴다. 그 분개의 원천 id 가 역전 adjustment id 다.
-                settlement.recordCreditBack(new SettlementPostingRequest.CreditBack(order.orderId(), adjustmentId,
-                        adjustment.creditedAdjustmentId(), order.sellerId(), adjustment.amountWon()));
-                payments.markProviderAdjustmentPosted(adjustmentId);
-                return;
-            }
-            // 우리 환불과 같은 분개를 쓴다: 예약이 미지급 송금을 취소하고, 기록이 보류금 먼저 차감한다(V7 균형).
-            SettlementPostingRequest.Refund posting = new SettlementPostingRequest.Refund(
-                    order.orderId(), adjustmentId, order.sellerId(), adjustment.amountWon());
-            settlement.reserveRefund(posting);
-            settlement.recordRefund(posting);
+        // 모듈마다 자기 transaction 으로 순서대로 실행한다. payment 의 POSTING adjustment 가 복구 표지이고,
+        // settlement 호출은 모두 adjustment id 로 멱등이라 중간에 죽어도 복구 worker 가 같은 순서로 다시 돌릴 수 있다.
+        // 마지막 POSTED 표시가 settlement 반영보다 먼저 나가지 않는다.
+        PaymentProviderAdjustmentResponse adjustment = payments.findProviderAdjustment(adjustmentId);
+        if (adjustment.status() != ProviderAdjustmentStatus.POSTING) return;
+        List<PurchaseOrder> owners = adjustment.orderId() != null
+                ? orders.findById(adjustment.orderId()).map(List::of).orElse(List.of())
+                : orders.findAllByCheckoutIdOrderBySellerIdAsc(adjustment.checkoutId());
+        if (owners.size() != 1) {
+            // 여러 판매자가 한 capture 를 나눠 가졌으면 provider 금액을 누구에게서 뺄지 정할 근거가 사건에 없다.
+            payments.markProviderAdjustmentForReview(adjustmentId,
+                    owners.isEmpty() ? "OWNER_ORDER_MISSING" : "MULTI_SELLER_CAPTURE");
+            return;
+        }
+        PurchaseOrder order = owners.getFirst();
+        if (adjustment.kind() == ProviderAdjustmentKind.CREDIT_BACK) {
+            // 되돌리는 역전의 환불 분개를 반대 방향으로 옮긴다. 그 분개의 원천 id 가 역전 adjustment id 다.
+            settlement.recordCreditBack(new SettlementPostingRequest.CreditBack(order.orderId(), adjustmentId,
+                    adjustment.creditedAdjustmentId(), order.sellerId(), adjustment.amountWon()));
             payments.markProviderAdjustmentPosted(adjustmentId);
-        });
+            return;
+        }
+        // 우리 환불과 같은 분개를 쓴다: 예약이 미지급 송금을 취소하고, 기록이 보류금 먼저 차감한다(V7 균형).
+        SettlementPostingRequest.Refund posting = new SettlementPostingRequest.Refund(
+                order.orderId(), adjustmentId, order.sellerId(), adjustment.amountWon());
+        settlement.reserveRefund(posting);
+        settlement.recordRefund(posting);
+        payments.markProviderAdjustmentPosted(adjustmentId);
     }
 
     public PaymentProviderAdjustmentResponse creditBackProviderReversal(UUID reversalAdjustmentId,
             String providerTransactionId, String actor) {
-        return Objects.requireNonNull(transactions.execute(transaction -> {
-            UUID creditBackId = payments.recordReversalCreditBack(reversalAdjustmentId, providerTransactionId, actor);
-            applyProviderAdjustment(creditBackId);
-            PaymentProviderAdjustmentResponse creditBack = payments.findProviderAdjustment(creditBackId);
-            if (creditBack.status() != ProviderAdjustmentStatus.POSTED) {
-                // 역전이 원장에 들어간 이상 주인 주문은 하나다. 여기 오면 원장과 adjustment 가 어긋난 것이라 되돌린다.
-                throw Errors.conflict("Reversal credit-back could not be posted to the seller ledger");
-            }
-            return creditBack;
-        }));
+        // 재입금 adjustment 기록은 (역전, 거래 id) 로 멱등이다. 반영이 중간에 끊겨도 POSTING 으로 남아
+        // 복구 worker 나 같은 요청의 재시도가 이어 반영한다.
+        UUID creditBackId = payments.recordReversalCreditBack(reversalAdjustmentId, providerTransactionId, actor);
+        applyProviderAdjustment(creditBackId);
+        PaymentProviderAdjustmentResponse creditBack = payments.findProviderAdjustment(creditBackId);
+        if (creditBack.status() != ProviderAdjustmentStatus.POSTED) {
+            // 역전이 원장에 들어간 이상 주인 주문은 하나다. 여기 오면 원장과 adjustment 가 어긋난 것이라 운영자에게 충돌로 알린다.
+            throw Errors.conflict("Reversal credit-back could not be posted to the seller ledger");
+        }
+        return creditBack;
     }
 
     /**

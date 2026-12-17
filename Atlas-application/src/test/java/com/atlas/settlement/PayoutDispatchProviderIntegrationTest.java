@@ -115,21 +115,6 @@ class PayoutDispatchProviderIntegrationTest extends PayPalIntegrationTestSupport
     }
 
     @Test
-    void approvedPayoutIsSentOnceAndConfirmedWithTheProviderFee() {
-        Seeded seeded = seedApprovedPayout("seller-" + UUID.randomUUID() + "@example.test");
-
-        awaitState(seeded.payoutId(), SettlementPayoutState.CONFIRMED);
-
-        PayoutDispatchRecord record = dispatches.find(seeded.payoutId()).orElseThrow();
-        assertThat(record.status()).isEqualTo(PayoutDispatchState.COMPLETED);
-        assertThat(record.providerBatchId()).isEqualTo(FAKE.onlyBatchId());
-        assertThat(record.providerItemStatus()).isEqualTo("SUCCESS");
-        assertThat(record.providerFeeMinor()).isEqualTo(2L);
-        assertThat(FAKE.acceptedBatches()).as("PayPal에 만들어진 배치").isEqualTo(1);
-        assertThat(payouts.balance(seeded.sellerId()).payableAmountWon().signum()).isZero();
-    }
-
-    @Test
     void lostCreateResponseRecoversThroughTheDuplicateRejectionWithoutASecondPayout() {
         FAKE.dropNextCreateResponse();
         Seeded seeded = seedApprovedPayout("seller-" + UUID.randomUUID() + "@example.test");
@@ -142,6 +127,8 @@ class PayoutDispatchProviderIntegrationTest extends PayPalIntegrationTestSupport
         assertThat(FAKE.duplicateRejections()).isEqualTo(1);
         assertThat(record.providerBatchId()).as("중복 거부 본문에서 원래 배치를 찾아 이어 감").isEqualTo(FAKE.onlyBatchId());
         assertThat(record.status()).isEqualTo(PayoutDispatchState.COMPLETED);
+        assertThat(record.providerItemStatus()).isEqualTo("SUCCESS");
+        assertThat(record.providerFeeMinor()).isEqualTo(2L);
         assertThat(payouts.balance(seeded.sellerId()).payableAmountWon().signum()).isZero();
     }
 

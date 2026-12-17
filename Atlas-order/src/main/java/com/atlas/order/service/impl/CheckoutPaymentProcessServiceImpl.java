@@ -84,7 +84,6 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     private final SettlementService settlement;
     private final TransactionTemplate transactions;
     private final Clock clock;
-    private final boolean enabled;
     private final Duration leaseDuration;
     private final int maxAttempts;
     private final Duration retryBase;
@@ -95,7 +94,6 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
             Optional<LocationReservationService> locationReservations,
             PaymentService payments, SettlementService settlement, PlatformTransactionManager transactionManager,
             Clock clock,
-            @Value("${atlas.checkout.payment-process.enabled:false}") boolean enabled,
             @Value("${atlas.checkout.payment-process.lease-duration:PT30S}") Duration leaseDuration,
             @Value("${atlas.checkout.payment-process.max-attempts:8}") int maxAttempts,
             @Value("${atlas.checkout.payment-process.retry-base:PT1S}") Duration retryBase) {
@@ -111,15 +109,9 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
         this.settlement = Objects.requireNonNull(settlement);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.clock = Objects.requireNonNull(clock);
-        this.enabled = enabled;
         this.leaseDuration = Objects.requireNonNull(leaseDuration);
         this.maxAttempts = maxAttempts;
         this.retryBase = Objects.requireNonNull(retryBase);
-    }
-
-    @Override
-    public boolean enabled() {
-        return enabled;
     }
 
     @Override

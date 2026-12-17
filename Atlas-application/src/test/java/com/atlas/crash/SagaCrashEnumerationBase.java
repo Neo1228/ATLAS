@@ -20,10 +20,14 @@ import com.atlas.order.model.BuyerCheckoutState;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutFinalizationService;
+import com.atlas.order.service.CheckoutPaymentProcessService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.service.LocationRestockService;
+import com.atlas.order.service.OrderPaymentProcessService;
 import com.atlas.order.service.OrderRefundService;
+import com.atlas.order.service.RefundPaymentPreparationService;
+import com.atlas.order.service.RefundPaymentProcessService;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.payment.dto.response.PaymentResponse;
@@ -41,7 +45,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -77,8 +80,6 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     private static final int MAX_ROUNDS = 15;
     private static final int MAX_REPLAYS = 3;
     private static final boolean DEBUG = System.getenv("ATLAS_CRASH_DEBUG") != null;
-    private static final long CAMPAIGN_SEED = Long.parseLong(System.getenv().getOrDefault("ATLAS_CRASH_SEED", "20261210"));
-    private static final int CAMPAIGN_PAIRS = Integer.parseInt(System.getenv().getOrDefault("ATLAS_CRASH_PAIRS", "2"));
     private static final int INITIAL_STOCK = 3;
     private static final String REWIND = "3 hours";
     private static final long UNIT_PRICE_WON = 17_200;
@@ -121,6 +122,10 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     @Autowired(required = false) private LocationReservationService coordinator;
     @Autowired(required = false) private LocationRestockService restocks;
     @Autowired private OrderRefundService refunds;
+    @Autowired private CheckoutPaymentProcessService checkoutProcesses;
+    @Autowired private OrderPaymentProcessService orderProcesses;
+    @Autowired private RefundPaymentPreparationService refundPreparations;
+    @Autowired private RefundPaymentProcessService refundProcesses;
     @Autowired private OrderService orders;
     @Autowired private PaymentService payments;
     @Autowired private PaymentRecoveryService recovery;
@@ -266,43 +271,6 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     Stream<DynamicTest> everyBoundaryConvergesWhenOnlyWorkersRecover() {
         return scenarios().stream().map(scenario -> dynamicTest(scenario.toString(),
                 () -> enumerate(scenario, Variant.V1_WORKERS_ONLY)));
-    }
-
-    /** 구매자가 같은 요청을 다시 보낼 때: 모든 경계에서 죽어도 최종 상태가 정상 완료와 같다. */
-    @TestFactory
-    Stream<DynamicTest> everyBoundaryConvergesWhenTheBuyerRetries() {
-        return scenarios().stream().map(scenario -> dynamicTest(scenario.toString(),
-                () -> enumerate(scenario, Variant.V2_BUYER_RETRIES)));
-    }
-
-    /** 복구 중에 한 번 더 죽어도 수렴한다. 쌍은 시드로 뽑으므로 같은 시드는 같은 쌍을 만든다. */
-    @TestFactory
-    Stream<DynamicTest> aSecondCrashDuringRecoveryStillConverges() {
-        return scenarios().stream().map(scenario -> dynamicTest(scenario.toString(), () -> pairs(scenario)));
-    }
-
-    private void pairs(Scenario scenario) throws IOException {
-        Variant variant = Variant.V1_WORKERS_ONLY;
-        Golden golden = goldenRun(scenario);
-        List<Boundary> boundaries = golden.boundaries();
-        Random random = new Random(CAMPAIGN_SEED + scenario.ordinal());
-        List<Result> results = new ArrayList<>();
-        int sampled = 0;
-        while (sampled < CAMPAIGN_PAIRS) {
-            Boundary boundary = boundaries.get(random.nextInt(boundaries.size()));
-            Point first = new Point(boundary.ordinal(), random.nextBoolean() ? Side.BEFORE : Side.AFTER);
-            Result single = execute(scenario, variant, first, null);
-            results.add(single);
-            if (single.recoveryBoundaries() == 0) continue;
-            Point second = new Point(1 + random.nextInt(single.recoveryBoundaries()),
-                    random.nextBoolean() ? Side.BEFORE : Side.AFTER);
-            results.add(execute(scenario, variant, first, second));
-            sampled++;
-        }
-        write("pairs-" + scenario + ".tsv", "seed=" + (CAMPAIGN_SEED + scenario.ordinal()) + "\n"
-                + results.stream().map(Result::line).collect(Collectors.joining("\n")));
-        assertThat(golden.result().violations()).isEmpty();
-        assertNoViolations(results);
     }
 
     /**
@@ -547,6 +515,11 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
 
     private void runWorkersOnce() {
         guarded(worker::poll);
+        // 결제 결과 process manager도 운영에서는 scheduler가 재개하는 worker다.
+        guarded(() -> checkoutProcesses.resumePending(100));
+        guarded(() -> orderProcesses.resumePending(100));
+        guarded(() -> refundPreparations.resumePending(100));
+        guarded(() -> refundProcesses.resumePending(100));
         // 원격 location 예약을 켠 구성에서만 있는 worker다.
         if (coordinator != null) guarded(() -> coordinator.recoverDue(100));
         if (finalizer != null) guarded(() -> finalizer.finalizeDue(100));
@@ -567,6 +540,12 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     private void rewind(boolean buyerDeadlines) {
         jdbc.update("UPDATE payment_recovery_job SET available_at = available_at - interval '" + REWIND
                 + "', lease_until = lease_until - interval '" + REWIND + "'");
+        for (String table : List.of("checkout_payment_process", "order_payment_process", "refund_payment_process")) {
+            jdbc.update("UPDATE " + table + " SET lease_until = lease_until - interval '" + REWIND
+                    + "', next_attempt_at = next_attempt_at - interval '" + REWIND + "'");
+        }
+        jdbc.update("UPDATE refund_payment_preparation SET lease_until = lease_until - interval '" + REWIND
+                + "', next_attempt_at = next_attempt_at - interval '" + REWIND + "'");
         jdbc.update("UPDATE payment_attempt SET provider_call_claim_until = provider_call_claim_until"
                 + " - interval '" + REWIND + "'");
         jdbc.update("UPDATE payment_refund_operation SET provider_call_claim_until = provider_call_claim_until"

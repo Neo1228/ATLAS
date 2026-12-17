@@ -8,13 +8,11 @@ import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /** lease 만료나 단계 실패로 남은 checkout 결제 process를 재개한다. */
 @Component
-@ConditionalOnProperty(name = "atlas.checkout.payment-process.enabled", havingValue = "true")
 public class CheckoutPaymentProcessScheduler {
     private static final Logger LOGGER = LoggerFactory.getLogger(CheckoutPaymentProcessScheduler.class);
 

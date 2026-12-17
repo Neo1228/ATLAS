@@ -54,5 +54,12 @@ class ProductInventoryPoolOutboxCrashIntegrationTest {
         assertThat(outbox.markDone(seller, "sku-1", successor, afterExpiry)).as("중복 완료 0건").isFalse();
         assertThat(outbox.status(seller, "sku-1")).contains("DONE");
         assertThat(outbox.pendingCount()).isZero();
+
+        outbox.enqueue(seller, "sku-2", 3, t0);
+        UUID immediate = UUID.randomUUID();
+        assertThat(outbox.claimOne(seller, "sku-2", immediate, t0, t0.plusSeconds(30))).isPresent();
+        assertThat(outbox.claimOne(seller, "sku-2", UUID.randomUUID(), t0, t0.plusSeconds(30)))
+                .as("즉시 처리 claim 뒤에는 worker가 같은 행을 가져가지 못함").isEmpty();
+        assertThat(outbox.markDone(seller, "sku-2", immediate, t0)).isTrue();
     }
 }

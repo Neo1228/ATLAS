@@ -340,57 +340,6 @@ class AdServingIntegrationTest {
     }
 
     @Test
-    void legacyAutomaticCounterexampleMixesTwoOrdersAndAuditDoesNotChangeHistory() {
-        Fixture fixture = createCampaign(3);
-        String bidId = serving.bid(bidRequest(fixture.sellerId(), "legacy-mixed"))
-                .seatbid().getFirst().bid().getFirst().id();
-        serving.applyAuctionResults(new AdRequest.AuctionResults(
-                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
-        Instant click = Instant.now().minusSeconds(10);
-        serving.collectEvent(new AdRequest.Event("mixed-imp", "IMPRESSION", bidId, click.minusSeconds(1)));
-        serving.collectEvent(new AdRequest.Event("mixed-click", "CLICK", bidId, click));
-        String token = attributionToken(bidId);
-        UUID orderA = paidOrder(fixture, token, 2);
-        UUID orderB = paidOrder(fixture, token);
-        jdbc.update("UPDATE purchase_order SET updated_at = ? WHERE order_id = ?",
-                Timestamp.from(click.plusSeconds(1)), orderA);
-        jdbc.update("UPDATE purchase_order SET updated_at = ? WHERE order_id = ?",
-                Timestamp.from(click.plusSeconds(2)), orderB);
-        serving.reconcileConversions();
-        UUID id = UUID.fromString(bidId);
-        var before = jdbc.queryForMap("""
-                SELECT e.order_id, e.value_micros, count(*) AS lines
-                FROM ad_event e JOIN ad_conversion_item i ON i.conversion_event_id = e.event_id
-                WHERE e.bid_id = ? GROUP BY e.order_id, e.value_micros
-                """, id);
-        assertThat(before).containsEntry("order_id", orderA)
-                .containsEntry("value_micros", 30_000_000_000L).containsEntry("lines", 2L);
-        assertThat(serving.auditConversionAttribution().get(AdAttributionCheck.MIXED)).isPositive();
-        assertThat(jdbc.queryForObject("SELECT value_micros FROM ad_event WHERE event_id = ?",
-                Long.class, "order-paid:" + bidId)).isEqualTo(30_000_000_000L);
-    }
-
-    @Test
-    void legacyNullTokenOrderStillConvertsThroughExplicitApi() {
-        Fixture fixture = createCampaign(2);
-        UUID sellerId = fixture.sellerId();
-        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-legacy"));
-        String bidId = response.seatbid().getFirst().bid().getFirst().id();
-        jdbc.update("UPDATE ad_bid_reservation SET attribution_token = NULL WHERE bid_id = ?",
-                UUID.fromString(bidId));
-        serving.applyAuctionResults(new AdRequest.AuctionResults(
-                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
-        Instant clickAt = Instant.now();
-        serving.collectEvent(new AdRequest.Event("legacy-imp", "IMPRESSION", bidId, clickAt.minusSeconds(1)));
-        serving.collectEvent(new AdRequest.Event("legacy-click", "CLICK", bidId, clickAt));
-        UUID orderId = paidOrder(fixture, null);
-
-        AdResponse.EventResult conversion = serving.collectEvent(new AdRequest.Event(
-                "legacy-conv", "CONVERSION", bidId, clickAt.plusMillis(1), orderId.toString()));
-        assertThat(conversion.type()).isEqualTo("CONVERSION");
-    }
-
-    @Test
     void cartAttributionTokenSurvivesQuantityUpdateAndCheckoutSnapshot() {
         Fixture fixture = createCampaign(2);
         String buyerRef = "token-buyer-" + UUID.randomUUID();

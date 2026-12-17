@@ -313,10 +313,7 @@ atlas:
       purge-interval: PT10M
   refund:
     preparation:
-      # P2 rollout switch. true면 환불 요청 transaction은 주문 경계에만 쓰고 payment 준비와 settlement 예약은 durable 단계로 실행한다.
-      # 환불 outbox가 함께 켜져 있어야 한다.
-      enabled: ${ATLAS_REFUND_PREPARATION_ENABLED:false}
-      worker-enabled: ${ATLAS_REFUND_PREPARATION_WORKER_ENABLED:false}
+      # 환불 요청 transaction은 주문 경계에만 쓰고 payment 준비와 settlement 예약은 durable 준비 행과 worker가 이어 간다(ADR-0213).
       lease-duration: ${ATLAS_REFUND_PREPARATION_LEASE_DURATION:PT30S}
       max-attempts: ${ATLAS_REFUND_PREPARATION_MAX_ATTEMPTS:8}
       retry-base: ${ATLAS_REFUND_PREPARATION_RETRY_BASE:PT1S}
@@ -687,9 +684,7 @@ atlas:
   # atlas.scheduling.enabled=false 로 끈다. 재색인은 앱 DB(spring.datasource)의 product를 읽는다.
   catalog:
     inventory-pool-outbox:
-      # P2 rollout switch. true면 SKU 등록 transaction에서 inventory pool 생성을 outbox와 worker로 분리한다.
-      enabled: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_ENABLED:false}
-      worker-enabled: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_WORKER_ENABLED:false}
+      # SKU 등록은 항상 outbox 행을 넣고 commit 뒤 곧바로 처리한다. 실패한 행은 worker가 재시도한다.
       batch-size: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_BATCH_SIZE:50}
       lease-duration: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_LEASE_DURATION:PT30S}
       retry-base: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_RETRY_BASE:PT1S}

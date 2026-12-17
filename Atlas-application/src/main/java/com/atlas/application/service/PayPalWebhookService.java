@@ -12,8 +12,6 @@ import com.atlas.payment.service.PayPalWebhookRetryService;
 import com.atlas.payment.service.PaymentService;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PayPalWebhookService {
@@ -22,12 +20,10 @@ public class PayPalWebhookService {
     private final CheckoutPaymentService checkoutPayments;
     private final OrderRefundService refunds;
     private final PayPalWebhookRetryService retries;
-    private final TransactionTemplate transactions;
 
-    public PayPalWebhookService(PlatformTransactionManager transactionManager, PaymentService payments,
+    public PayPalWebhookService(PaymentService payments,
             OrderService orders, CheckoutPaymentService checkoutPayments, OrderRefundService refunds,
             PayPalWebhookRetryService retries) {
-        this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.payments = Objects.requireNonNull(payments);
         this.orders = Objects.requireNonNull(orders);
         this.checkoutPayments = Objects.requireNonNull(checkoutPayments);
@@ -47,12 +43,9 @@ public class PayPalWebhookService {
     }
 
     PaymentWebhookResponse processVerified(PaymentWebhookEventResponse event) {
+        // payment 서비스가 webhook 처리 transaction을 소유한다. owner lock은 그 transaction을 감싼다.
         PaymentWebhookResponse result = payments.withPayPalWebhookOwnerLock(event,
-                () -> transactions.execute(status -> {
-                    PaymentWebhookResponse webhookResult = payments.processVerifiedPayPalWebhook(event);
-                    if (webhookResult.duplicate() || !webhookResult.accepted()) return webhookResult;
-                    return webhookResult;
-                }));
+                () -> payments.processVerifiedPayPalWebhook(event));
         if (result.providerAdjustmentId() != null) {
             refunds.applyProviderAdjustment(result.providerAdjustmentId());
         }

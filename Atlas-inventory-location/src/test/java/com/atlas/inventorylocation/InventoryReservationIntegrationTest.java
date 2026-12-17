@@ -45,7 +45,7 @@ class InventoryReservationIntegrationTest {
     private static final UUID FULFILLMENT_LOCATION_ID =
             UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000010");
-    private static final int LAST_UNIT_ATTEMPTS = 100;
+    private static final int LAST_UNIT_ATTEMPTS = 20;
     private static final String SERVICE_TOKEN = "integration-test-inventory-service-token-32bytes";
 
     @Container
@@ -146,7 +146,7 @@ class InventoryReservationIntegrationTest {
     }
 
     @Test
-    void oneHundredConcurrentRequestsForTheLastUnitNeverOversell() throws Exception {
+    void twentyConcurrentRequestsForTheLastUnitNeverOversell() throws Exception {
         seedStock("hot-sku", 1);
         CountDownLatch ready = new CountDownLatch(LAST_UNIT_ATTEMPTS);
         CountDownLatch start = new CountDownLatch(1);

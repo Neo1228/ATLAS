@@ -28,8 +28,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * PayPal pull 대조는 provider/payment/ledger 불일치에 대해 읽기 전용이고 인스턴스 간 lease로 펜스된다.
@@ -55,20 +53,17 @@ public class PayPalReconciliationScheduler {
     private final PayPalReconciliationProvider paypal;
     private final PayPalPullReconciliationService pullPayments;
     private final OrderRefundService orderRefunds;
-    private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
     @Autowired
     public PayPalReconciliationScheduler(PayPalReconciliationCheckpointService checkpoints,
             PayPalTransactionReconciliationService transactions, PayPalReconciliationProvider paypal,
-            PayPalPullReconciliationService pullPayments, OrderRefundService orderRefunds,
-            PlatformTransactionManager transactionManager, Clock clock) {
+            PayPalPullReconciliationService pullPayments, OrderRefundService orderRefunds, Clock clock) {
         this.checkpoints = Objects.requireNonNull(checkpoints);
         this.transactions = Objects.requireNonNull(transactions);
         this.paypal = Objects.requireNonNull(paypal);
         this.pullPayments = Objects.requireNonNull(pullPayments);
         this.orderRefunds = Objects.requireNonNull(orderRefunds);
-        this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.clock = Objects.requireNonNull(clock);
     }
 
@@ -195,7 +190,8 @@ public class PayPalReconciliationScheduler {
                 text(snapshot.sellerTransactionAmount()), snapshot.sellerTransactionCurrency(),
                 text(snapshot.disputeAmount()), snapshot.disputeCurrency(), snapshot.outcomeCode(),
                 text(snapshot.amountRefunded()), snapshot.refundedCurrency());
-        PullResult result = transactionTemplate.execute(status -> pullPayments.applyDispute(snapshot, factsHash));
+        // payment 서비스가 자기 transaction을 소유한다. 주문 반영은 commit 뒤 자기 transaction에서 실행한다.
+        PullResult result = pullPayments.applyDispute(snapshot, factsHash);
         if (result != null && !result.duplicate() && result.providerAdjustmentId() != null) {
             orderRefunds.applyProviderAdjustment(result.providerAdjustmentId());
         }
@@ -203,8 +199,7 @@ public class PayPalReconciliationScheduler {
 
     private void applyRefund(UUID operationId, PayPalRefundSnapshot snapshot) {
         String factsHash = factsHash(snapshot.refundId(), snapshot.status(), text(snapshot.amount()), snapshot.currency());
-        PullResult result = transactionTemplate.execute(status ->
-                pullPayments.applyRefund(operationId, snapshot, factsHash));
+        PullResult result = pullPayments.applyRefund(operationId, snapshot, factsHash);
         if (result != null && !result.duplicate() && result.refundOperationId() != null) {
             orderRefunds.reconcilePayPalRefundResult(result.refundOperationId());
         }

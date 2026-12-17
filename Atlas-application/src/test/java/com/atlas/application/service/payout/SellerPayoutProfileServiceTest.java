@@ -34,7 +34,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class SellerPayoutProfileServiceTest {
     private static final Instant NOW = Instant.parse("2026-11-22T00:00:00Z");
@@ -44,11 +48,18 @@ class SellerPayoutProfileServiceTest {
     private final SellerPayoutProfileStore profiles = mock(SellerPayoutProfileStore.class);
     private final AccountService accounts = mock(AccountService.class);
     private final PayPalPayoutsProperties properties = new PayPalPayoutsProperties();
+    private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final SellerPayoutProfileService service = new SellerPayoutProfileService(
-            profiles, accounts, new PayoutRecipientCountryPolicy(properties),
+            profiles, accounts, new PayoutRecipientCountryPolicy(properties), transactionManager,
             Clock.fixed(NOW, ZoneOffset.UTC));
     private final UUID accountId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
+
+    @BeforeEach
+    void transactionManagerOpensAndCommits() {
+        when(transactionManager.getTransaction(any(TransactionDefinition.class)))
+                .thenReturn(new SimpleTransactionStatus());
+    }
 
     @Test
     void configureSubmitsNewProfileForNormalizedCountryAndRecordsSubmittedAction() {

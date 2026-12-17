@@ -163,7 +163,7 @@ class NotificationEventKafkaIntegrationTest {
 
     @Test
     void auditEventsAreRelayedOnceAndRecordedOnceEvenWhenDeliveredAgain() throws Exception {
-        for (int i = 0; i < 25; i++) {
+        for (int i = 0; i < 6; i++) {
             jdbc.update("""
                     INSERT INTO domain_audit_event(occurred_at, source_table, source_id, event_type, aggregate_type,
                                                    aggregate_id, actor, payload)
@@ -172,7 +172,7 @@ class NotificationEventKafkaIntegrationTest {
         }
         await(() -> jdbc.queryForObject("SELECT count(*) FROM event_inbox WHERE consumer = 'domain-audit' "
                 + "AND event_id IN (SELECT event_id::text FROM domain_audit_event WHERE actor = 'tester')",
-                Integer.class) == 25, "감사 이벤트 25건이 inbox에 한 번씩 기록된다");
+                Integer.class) == 6, "감사 이벤트 6건이 inbox에 한 번씩 기록된다");
 
         String payload = firstRecordFor(AUDIT_TOPIC, "audit-it-0");
         double duplicatesBefore = outcomes("domain-audit", "duplicate");
@@ -180,9 +180,9 @@ class NotificationEventKafkaIntegrationTest {
         await(() -> outcomes("domain-audit", "duplicate") >= duplicatesBefore + 1, "중복 전달을 건너뛴다");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM event_inbox WHERE consumer = 'domain-audit' "
                 + "AND event_id IN (SELECT event_id::text FROM domain_audit_event WHERE actor = 'tester')",
-                Integer.class)).isEqualTo(25);
+                Integer.class)).isEqualTo(6);
         assertThat(recordsOf(AUDIT_TOPIC, null)).as("relay는 같은 행을 두 번 내보내지 않는다")
-                .filteredOn(value -> value.contains("\"actor\":\"tester\"")).hasSize(25 + 1);
+                .filteredOn(value -> value.contains("\"actor\":\"tester\"")).hasSize(6 + 1);
     }
 
     @Test

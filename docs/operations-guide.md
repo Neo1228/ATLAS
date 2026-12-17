@@ -1453,6 +1453,25 @@ B는 세대 키 유실 시 임의 양수에서 다시 시작한다. 단일 Redis
 - 끄는 순서: relay와 읽기 모델 flag를 끄고 재시작. outbox 행은 `published-retention` 뒤 정리, Kafka의 이벤트는 보관 기간 뒤 만료
 - 판정: 후보 B(별도 PostgreSQL)와 C(OpenSearch 단일 노드)의 운영 전환은 모두 기각, 현행 PostgreSQL 검색 유지 판정도 철회. 재검토 조건과 수치는 ADR-0168
 
+### 읽기 모델 재구축과 lag 복구
+
+| 상황 | 절차 | 확인 |
+|---|---|---|
+| read model 행 유실 또는 낡은 행 | `POST /api/internal/read-model/products/reindex`(재색인 트리거)로 원본 `product` 전체 스캔과 version-gated upsert | 응답의 `scanned`와 `applied`, 재실행 시 `applied` 0건 |
+| consumer 정지 뒤 재시작 | 같은 group id로 재기동, 쌓인 이벤트는 lag이 0으로 줄며 반영 | consumer group lag, 가장 높은 version 수렴 |
+| broker 또는 DB 일시 정지 | 복구 뒤 자동 재개, 별도 조치 0건 | 정지 동안 미반영, 복구 뒤 유실 0건 |
+| 이벤트 중복과 순서 역전 | 조치 0건, version이 낮은 이벤트는 무시 | 행 수와 상품 수 일치 |
+
+- 시험 근거: `ProductSearchReindexIntegrationTest`(유실 복구와 재실행 멱등), `ProductChangeEventConsumerFaultIntegrationTest`(broker pause와 consumer 재시작), `ProductChangeEventConsumerDbFaultIntegrationTest`(PostgreSQL pause와 rebalance), `ProductChangeEventConsumerIntegrationTest`(중복, 역전, 깨진 레코드)
+- 재색인은 업무 시간 밖에 실행, 이벤트 소비와 동시에 돌아도 안전
+
+### 결제 process manager 운영(ADR-0218)
+
+- order, checkout, refund 결제 결과는 항상 도메인별 local transaction 단계로 적용, 단계 실패는 재시도
+- 관측: `atlas.checkout.payment_process.pending`, 환불 preparation `atlas.refund.preparation.pending`와 `atlas.refund.preparation.oldest_age_seconds`, SKU pool `atlas.catalog.inventory_pool_outbox.pending`
+- 복구: scheduler가 `resumePending`으로 lease가 만료된 행을 이어받음, 수동 조치 0건
+- 되돌리기: flag 없이 이전 release 배포, 미처리 행은 worker가 소진
+
 ## 알림·감사 Kafka relay와 consumer (ADR-0169)
 
 알림 outbox와 감사 로그를 Kafka로 내보내는 relay와 별도 JVM의 consumer group. 기본 경로는 DB outbox worker([인증 메일 전달](#인증-메일-전달-outbox-adr-0102))이고 승격은 기각. 근거는 [ADR-0169](02-decisions/adr/ADR-0169-notification-kafka-consumer-group.md), [EXP-191](03-experiments/EXP-191-notification-consumer-group-inbox.md)

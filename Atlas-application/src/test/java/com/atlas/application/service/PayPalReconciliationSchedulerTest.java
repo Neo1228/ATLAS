@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.junit.jupiter.api.Nested;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,7 +34,6 @@ class PayPalReconciliationSchedulerTest {
     private final PayPalReconciliationProvider paypal = mock(PayPalReconciliationProvider.class);
     private final PayPalPullReconciliationService pullPayments = mock(PayPalPullReconciliationService.class);
     private final OrderRefundService orderRefunds = mock(OrderRefundService.class);
-    private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
 
     @Test
     void cursorIsNotAdvancedWhenAProviderPageFails() {
@@ -80,7 +78,7 @@ class PayPalReconciliationSchedulerTest {
 
     private PayPalReconciliationScheduler worker(PayPalTransactionReconciliationService transactions) {
         return new PayPalReconciliationScheduler(checkpoints, transactions, paypal, pullPayments, orderRefunds,
-                transactionManager, Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Nested
@@ -94,7 +92,6 @@ class PayPalReconciliationSchedulerTest {
                 .withBean(PayPalReconciliationProvider.class, () -> mock(PayPalReconciliationProvider.class))
                 .withBean(PayPalPullReconciliationService.class, () -> mock(PayPalPullReconciliationService.class))
                 .withBean(OrderRefundService.class, () -> mock(OrderRefundService.class))
-                .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
                 .withBean(Clock.class, Clock::systemUTC)
                 .withUserConfiguration(PayPalReconciliationScheduler.class);
 

@@ -10,7 +10,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.atlas.inventory.dto.request.InventoryRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.exception.CatalogException;
@@ -25,9 +24,9 @@ import com.atlas.catalog.repository.ProductCategoryAssignmentRepository;
 import com.atlas.catalog.repository.ProductCategoryRepository;
 import com.atlas.catalog.repository.SellerRepository;
 import com.atlas.catalog.repository.SellerSkuRepository;
-import com.atlas.inventory.service.InventoryService;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.model.ProductStatus;
+import com.atlas.catalog.service.ProductInventoryPoolOutboxService;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -48,12 +47,13 @@ class ProductServiceImplTest {
     private final ProductCategoryAssignmentRepository categoryAssignments =
             mock(ProductCategoryAssignmentRepository.class);
     private final SellerSkuRepository sellerSkus = mock(SellerSkuRepository.class);
-    private final InventoryService inventory = mock(InventoryService.class);
+    private final ProductInventoryPoolOutboxService inventoryPoolOutbox =
+            mock(ProductInventoryPoolOutboxService.class);
     private final ProductListingProjectionRepository listingProjections =
             mock(ProductListingProjectionRepository.class);
     private final Instant now = Instant.parse("2026-01-01T00:00:00Z");
     private final ProductServiceImpl service = new ProductServiceImpl(sellers, products, categories,
-            categoryAssignments, sellerSkus, inventory, Clock.fixed(now, ZoneOffset.UTC), listingProjections,
+            categoryAssignments, sellerSkus, inventoryPoolOutbox, Clock.fixed(now, ZoneOffset.UTC), listingProjections,
             mock(ProductChangeEventRepository.class), mock(PlatformTransactionManager.class));
     private final UUID sellerId = UUID.randomUUID();
     private final UUID productId = UUID.randomUUID();
@@ -171,7 +171,7 @@ class ProductServiceImplTest {
     }
 
     @Test
-    void registersSkuAndInitializesInventoryPool() {
+    void registersSkuAndEnqueuesInventoryPool() {
         Product product = product(sellerId, productId, "Tea");
         when(products.findById(productId)).thenReturn(Optional.of(product));
         when(sellerSkus.findBySellerIdAndSkuId(sellerId, "TEA-1")).thenReturn(Optional.empty());
@@ -185,7 +185,8 @@ class ProductServiceImplTest {
         ArgumentCaptor<SellerSku> savedSku = ArgumentCaptor.forClass(SellerSku.class);
         verify(sellerSkus).saveAndFlush(savedSku.capture());
         assertEquals(now, savedSku.getValue().getCreatedAt());
-        verify(inventory).createInventoryPool(new InventoryRequest.CreateInventoryPool(sellerId, "TEA-1", 0));
+        verify(inventoryPoolOutbox).enqueue(sellerId, "TEA-1", 0, now);
+        verify(inventoryPoolOutbox).processNow(sellerId, "TEA-1");
     }
 
     @Test
@@ -220,7 +221,8 @@ class ProductServiceImplTest {
         assertEquals(Code.INVALID_REQUEST, invalidSku.code());
         assertEquals(Code.INVALID_REQUEST, invalidPrice.code());
         verify(products, never()).findById(productId);
-        verify(inventory, never()).createInventoryPool(any());
+        verify(inventoryPoolOutbox, never()).enqueue(any(), any(), anyInt(), any());
+        verify(inventoryPoolOutbox, never()).processNow(any(), any());
     }
 
     @Test

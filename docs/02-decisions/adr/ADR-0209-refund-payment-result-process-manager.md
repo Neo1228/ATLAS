@@ -25,7 +25,7 @@
    - `RELEASE`는 FAILED 결과의 정산 환불 예약 해제
    - `OWNER_APPLIED`는 payment refund owner 적용 표시
 3. `OrderRefundServiceImpl.finalizeRefund`는 payment 결과와 terminal 상태만 local transaction에서 확정하고 process 예약 뒤 transaction 밖에서 실행
-   - `atlas.refund.payment-process.enabled` 기본 `true`, `false`는 기존 단일 transaction 경로 rollback 스위치
+   - flag는 [ADR-0218](ADR-0218-process-manager-cutover-gate-result.md)에서 삭제, 기본 경로
    - scheduler가 due PENDING을 재개하고 pending, resumed, poll 지표 노출
    - PayPal 환불 webhook의 `reconcilePayPalRefund`는 payment webhook transaction commit 뒤 별도 transaction에서 실행
    - 최대 시도 초과 시 FAILED 정지

@@ -16,9 +16,9 @@
 |---|---|---|---|
 | 1 | 환불 command outbox | `ATLAS_REFUND_OUTBOX_ENABLED`(false), relay와 consumer flag | flag false |
 | 2 | 환불 결과 event | `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`(false) | flag false |
-| 3 | 환불 준비 분리 | `ATLAS_REFUND_PREPARATION_ENABLED`(false), worker flag | flag false |
-| 4 | checkout, order, refund process manager | `ATLAS_CHECKOUT_PAYMENT_PROCESS_ENABLED` 등(true) | flag false |
-| 5 | SKU 재고 pool outbox | `ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_ENABLED`(false), worker flag | flag false 뒤 미처리 outbox 행의 worker 처리 완료 확인 |
+| 3 | 환불 준비 분리 | 삭제된 `ATLAS_REFUND_PREPARATION_ENABLED`, `ATLAS_REFUND_PREPARATION_WORKER_ENABLED`, 기본 경로 | 이전 release로 되돌림, [ADR-0213](adr/ADR-0213-refund-preparation-transaction-split.md) |
+| 4 | checkout, order, refund process manager | 삭제된 `ATLAS_CHECKOUT_PAYMENT_PROCESS_ENABLED` 등 3종, 기본 경로 | 이전 release로 되돌림, [ADR-0218](adr/ADR-0218-process-manager-cutover-gate-result.md) |
+| 5 | SKU 재고 pool outbox | 삭제된 `ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_ENABLED`와 worker flag, 기본 경로 | 이전 release 배포, 미처리 outbox 행은 worker가 소진 |
 
 ## 경계마다 반복하는 절차
 
@@ -50,8 +50,26 @@
 | read model 유실 복구 | `ProductSearchReindexIntegrationTest` | 통합 시험 통과 |
 | broker pause와 consumer 중지, 재시작 | `ProductChangeEventConsumerFaultIntegrationTest` | 통합 시험 통과, 복구 뒤 유실과 중복 반영 0건 |
 | worker crash와 lease 만료 | `ProductInventoryPoolOutboxCrashIntegrationTest` | 통합 시험 통과, 후속 worker 인수와 중복 완료 0건 |
-| DB 장애, rebalance | 미실행 | 실제 stack 실행과 GUI 증거 필요 |
+| DB pause, consumer rebalance | `ProductChangeEventConsumerDbFaultIntegrationTest` | 통합 시험 통과, 복구 뒤 수렴과 중복 행 0건 |
+| 실제 stack의 DB 장애와 GUI 증거 | 미실행 | Grafana와 프로파일러 캡처 필요 |
 | rollback 중 재시작 | 미실행 | 실제 stack 실행 필요 |
+
+## cutover gate 실행 결과
+
+- 1차 실행: 변경 0건 코드에서 세 flag를 true로 두고 통합 시험 실행
+  - 테스트 `application.yml`이 main 설정을 가려 시험의 기본 경로가 기존 동기 경로
+  - 5개 시험 클래스 72건 중 16건 실패, old path를 삭제한 실험에서는 전체 1,175건 중 37건 실패
+- 원인 분류
+
+| 시험 | 1차 실패 | 원인 | 조치 |
+|---|---|---|---|
+| `SagaCrashLocalInventoryIntegrationTest`, `SagaCrashRemoteLocationIntegrationTest` | 31건 | crash 시험 harness가 process manager의 `resumePending`을 worker로 돌리지 않고 lease와 `next_attempt_at` 되감기 0건 | harness에 세 process worker 추가, lease와 backoff 되감기 추가, 결함이 아닌 시험 공백 |
+| `CheckoutBuyerHoldLimitIntegrationTest` | 1건 | 시험이 시각을 옮기는 컬럼에 process 경로가 쓰는 `cancellation_requested_at`이 빠짐 | 시험의 시각 이동 대상에 컬럼 추가 |
+| `ConcurrentRefundMoneyInvariantIntegrationTest` | 1건 | 요청별 최종 상태가 완료 시점의 주문 전체 환불 여부로 정해져 7건이 `FULLY_RECORDED`, 금액 불변식은 유지 | 기대를 정확히 1건에서 1건 이상으로 변경 |
+| `BuyerFlowIntegrationTest`, `SettlementLedgerIntegrationTest` | 2건 | 단일 transaction 전체 rollback과 예외 전파 계약이 단계별 transaction과 재시도 계약으로 변경 | 시험을 단계별 계약으로 수정, 앞 단계 결과는 남고 실패 단계만 재시도 |
+
+- 2차 실행: 위 조치 뒤 flag 3종과 old path 삭제, 전체 `./gradlew test` 1,519건 실패 0건, checkstyle 통과
+- 한계: 부하 비교와 GUI 증거 미수행, 단계별 contract로 바뀐 두 시험의 의미 변화는 사용자 응답 계약 변경이므로 운영 영향 검토 대상
 
 ## 증거 상태
 

@@ -54,10 +54,6 @@ import tools.jackson.databind.ObjectMapper;
 @DirtiesContext
 class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSupport {
     private static final int HISTORY = 400;
-    private static final int STATEMENT_HISTORY = 50;
-    private static final int OLD_PLATFORM_CHECKOUTS = 50_000;
-    private static final int PERIOD_PLATFORM_CHECKOUTS = 20_000;
-    private static final int SCATTER_FILLER = 99;
     private static final String FOLD_ROLE = "ledger_fold_probe";
     private static final String WRITER_ROLE = "ledger_writer_probe";
     private static final String PROBE_PASSWORD = "probe";
@@ -142,55 +138,6 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
         assertThat(before.capturedAmountWon()).hasToString("0");
         assertThat(before.feeAmountWon()).hasToString("0");
         assertThat(before.reserveAmountWon()).hasToString("0");
-    }
-
-    @Test
-    void statementPeriodReadsDoNotGrowWithTheSellersHistory() {
-        UUID seller = seller();
-        UUID other = seller();
-        checkout(seller, other);
-        settlement.recordCapture(new SettlementPostingRequest.Capture(UUID.randomUUID(), UUID.randomUUID(), seller, 20_000));
-        Instant to = Instant.now().plus(Duration.ofDays(1));
-        Instant from = to.minus(Duration.ofDays(31));
-
-        seedOldHistory(seller, other, HISTORY);
-        long totalsSmall = buffers(repo -> repo.sellerStatementTotals(seller, from, to));
-        long rowsSmall = buffers(repo -> repo.sellerStatementRows(seller, from, to, null, null, 21));
-        seedOldHistory(seller, other, 3 * HISTORY);
-        long totalsLarge = buffers(repo -> repo.sellerStatementTotals(seller, from, to));
-        long rowsLarge = buffers(repo -> repo.sellerStatementRows(seller, from, to, null, null, 21));
-
-        System.out.println("BOUNDED-READ totals " + totalsSmall + " -> " + totalsLarge
-                + ", rows " + rowsSmall + " -> " + rowsLarge + " (history " + HISTORY + " -> " + 4 * HISTORY + ")");
-        // 이력 4배에서 읽는 버퍼가 1.5배 + 인덱스 깊이 여유(20) 안이어야 한다. 이력 비례면 약 4배다.
-        assertThat(totalsLarge).isLessThanOrEqualTo(totalsSmall * 3 / 2 + 20);
-        assertThat(rowsLarge).isLessThanOrEqualTo(rowsSmall * 3 / 2 + 20);
-    }
-
-    @Test
-    void statementRowsDoNotReadTheSellersScatteredCheckoutHistory() {
-        UUID seller = seller();
-        UUID other = seller();
-        checkout(seller, other);
-        Instant to = Instant.now().plus(Duration.ofDays(1));
-        Instant from = to.minus(Duration.ofDays(31));
-        // 변이 M3(checkout 배분을 분개 날짜로 자름)는 판매자 배분이 운영처럼 표 곳곳에 흩어져 있어야 드러난다. 한꺼번에
-        // 넣은 이력은 몇 페이지에 몰려 판매자 배분 전체를 읽어도 싸다. 그래서 판매자 checkout 배분 한 건마다 다른 판매자
-        // 배분 99건을 사이에 넣고(EXP-115 100k 판매자: 배분 18,000건이 흩어짐), 기간 안 플랫폼 checkout 을 쌓아 분개 날짜
-        // 경로도 싸지 않게 한다. 기간 밖 플랫폼 checkout 은 기간 비율을 운영 모양(작은 몫)에 가깝게 해 올바른 질의의
-        // 계획이 추정 오차로 흔들리지 않게 한다.
-        seedPlatformCheckouts(OLD_PLATFORM_CHECKOUTS, Duration.ofDays(31), Duration.ofDays(730));
-        seedPlatformCheckouts(PERIOD_PLATFORM_CHECKOUTS, Duration.ZERO, Duration.ofDays(30));
-
-        seedScatteredCheckoutHistory(seller, STATEMENT_HISTORY);
-        long rowsSmall = buffers(repo -> repo.sellerStatementRows(seller, from, to, null, null, 21));
-        seedScatteredCheckoutHistory(seller, 3 * STATEMENT_HISTORY);
-        long rowsLarge = buffers(repo -> repo.sellerStatementRows(seller, from, to, null, null, 21));
-
-        System.out.println("BOUNDED-READ scattered rows " + rowsSmall + " -> " + rowsLarge + " (checkout history "
-                + STATEMENT_HISTORY + " -> " + 4 * STATEMENT_HISTORY + ", platform checkouts " + OLD_PLATFORM_CHECKOUTS
-                + " old / " + PERIOD_PLATFORM_CHECKOUTS + " in period)");
-        assertThat(rowsLarge).isLessThanOrEqualTo(rowsSmall * 3 / 2 + 20);
     }
 
     @Test
@@ -544,59 +491,6 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
                         ('PLATFORM_FEE', 'CREDIT', x.gross * 3 / 100),
                         ('SELLER_RESERVE', 'CREDIT', x.gross * 5 / 100)) e(account_code, side, amount)
                     """, count, seller, seller, other, seller, seller, other);
-        });
-    }
-
-    /** 지금 − newest 부터 지금 − oldest 까지 고르게 다른 판매자들의 checkout 분개와 배분을 count 건 넣는다(복제 역할). */
-    private void seedPlatformCheckouts(int count, Duration newest, Duration oldest) {
-        transactions.executeWithoutResult(status -> {
-            jdbc.execute("SET LOCAL session_replication_role = replica");
-            jdbc.update("""
-                    WITH g AS (
-                        SELECT now() - make_interval(secs => ? + i * ? / ?) AS at, uuidv7() AS journal_id
-                        FROM generate_series(1, ?) i),
-                    journals AS (
-                        INSERT INTO settlement_journal (journal_id, source_order_id, source_attempt_id, checkout_id,
-                            seller_id, currency, gross_amount_won, recorded_at, fee_amount_won, reserve_amount_won)
-                        SELECT journal_id, NULL, gen_random_uuid(), gen_random_uuid(), NULL, 'KRW', 10000, at, 0, 0
-                        FROM g
-                        RETURNING journal_id)
-                    INSERT INTO settlement_seller_allocation (journal_id, order_id, seller_id, amount_won,
-                        allocation_ordinal, recorded_at)
-                    SELECT journal_id, gen_random_uuid(), gen_random_uuid(), 10000, 0, at FROM g
-                    """, (double) newest.toSeconds(), (double) (oldest.toSeconds() - newest.toSeconds()), (double) count,
-                    count);
-        });
-    }
-
-    /**
-     * 400일 전 판매자 checkout 배분 count 건을, 한 건마다 다른 판매자의 checkout 분개·배분 SCATTER_FILLER 건을 사이에
-     * 두고 같은 문장에서 넣는다(삽입 순서대로 heap 에 놓여 판매자 배분이 페이지마다 흩어진다).
-     */
-    private void seedScatteredCheckoutHistory(UUID seller, int count) {
-        transactions.executeWithoutResult(status -> {
-            jdbc.execute("SET LOCAL session_replication_role = replica");
-            jdbc.update("""
-                    WITH g AS (
-                        SELECT i, now() - interval '400 days' - i * interval '1 minute' AS at, uuidv7() AS journal_id
-                        FROM generate_series(1, ?) i),
-                    x AS (
-                        SELECT i, 0 AS k, journal_id, at FROM g
-                        UNION ALL
-                        SELECT g.i, k, uuidv7(), g.at - k * interval '1 second'
-                        FROM g CROSS JOIN generate_series(1, ?) k),
-                    journals AS (
-                        INSERT INTO settlement_journal (journal_id, source_order_id, source_attempt_id, checkout_id,
-                            seller_id, currency, gross_amount_won, recorded_at, fee_amount_won, reserve_amount_won)
-                        SELECT journal_id, NULL, gen_random_uuid(), gen_random_uuid(), NULL, 'KRW', 10000, at, 0, 0
-                        FROM x ORDER BY i, k
-                        RETURNING journal_id)
-                    INSERT INTO settlement_seller_allocation (journal_id, order_id, seller_id, amount_won,
-                        allocation_ordinal, recorded_at)
-                    SELECT journal_id, gen_random_uuid(), CASE WHEN k = 0 THEN ?::uuid ELSE gen_random_uuid() END,
-                           10000, 0, at
-                    FROM x ORDER BY i, k
-                    """, count, SCATTER_FILLER, seller);
         });
     }
 

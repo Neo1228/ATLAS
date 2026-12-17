@@ -1,6 +1,5 @@
 package com.atlas.order.service.impl;
 
-import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.order.dto.response.OrderViewResponse;
 import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.inventory.dto.request.InventoryRequest;
@@ -27,7 +26,6 @@ import com.atlas.order.repository.OrderAttributionRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.config.ExpirySweepPolicy;
-import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderPaymentProcessService;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.dto.response.PaymentProviderLossResponse;
@@ -35,7 +33,6 @@ import com.atlas.payment.dto.response.PaymentResponse;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PaymentService;
-import com.atlas.settlement.service.SettlementService;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Clock;
@@ -57,6 +54,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Limit;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -75,7 +73,6 @@ public final class OrderServiceImpl implements OrderService {
 
     private final OrderRepository repository;
     private final OrderItemRepository items;
-    private final OrderFulfillmentService fulfillmentService;
     private final BuyerLockRepository buyerLockRepository;
     private final TransactionTemplate transactions;
     private final HistoryReader history;
@@ -83,7 +80,6 @@ public final class OrderServiceImpl implements OrderService {
     private final InventoryService inventory;
     private final PaymentService payments;
     private final SellerSkuService sellerSkus;
-    private final SettlementService settlement;
     private final Clock clock;
     private final Duration checkoutWindow;
     private final ExpirySweepPolicy expirySweep;
@@ -94,8 +90,8 @@ public final class OrderServiceImpl implements OrderService {
 
     public OrderServiceImpl(PlatformTransactionManager transactionManager, OrderRepository repository,
             OrderItemRepository items, BuyerLockRepository buyerLockRepository,
-            OrderFulfillmentService fulfillmentService, AdmissionService admission, InventoryService inventory,
-            PaymentService payments, SellerSkuService sellerSkus, SettlementService settlement, Clock clock,
+            AdmissionService admission, InventoryService inventory,
+            PaymentService payments, SellerSkuService sellerSkus, Clock clock,
             @Value("${atlas.checkout-window:PT10M}") Duration checkoutWindow,
             @Value("${atlas.orders.expiry-sweep-batch-size:100}") int expirySweepBatchSize,
             @Value("${atlas.orders.expiry-sweep-time-budget:PT2S}") Duration expirySweepTimeBudget,
@@ -103,13 +99,11 @@ public final class OrderServiceImpl implements OrderService {
         this.repository = Objects.requireNonNull(repository);
         this.items = Objects.requireNonNull(items);
         this.buyerLockRepository = Objects.requireNonNull(buyerLockRepository);
-        this.fulfillmentService = Objects.requireNonNull(fulfillmentService);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.history = new HistoryReader(repository, this.transactions);
         this.admission = Objects.requireNonNull(admission);
         this.inventory = Objects.requireNonNull(inventory);
         this.payments = Objects.requireNonNull(payments);
-        this.settlement = Objects.requireNonNull(settlement);
         this.sellerSkus = Objects.requireNonNull(sellerSkus);
         this.clock = Objects.requireNonNull(clock);
         this.checkoutWindow = Objects.requireNonNull(checkoutWindow);
@@ -125,69 +119,111 @@ public final class OrderServiceImpl implements OrderService {
         return ticketIds.isEmpty() ? List.of() : repository.findReferencedTicketIds(ticketIds);
     }
 
+    /**
+     * 대기열 슬롯, 카탈로그 조회, 재고 예약은 각자 소유 모듈의 transaction이고 주문 상태 transaction과
+     * 합치지 않는다. 순서는 슬롯 확인, 카탈로그 조회, 슬롯 시작, 주문 insert, 재고 예약, 주문 확정이다.
+     * 주문 insert 뒤 단계가 중단돼도 같은 ticket의 재시도가 이어서 진행하며(주문 insert는 ticket_id unique,
+     * 재고 예약은 orderId 기준 멱등), 이어지지 않은 주문은 checkout 만료 sweep이 슬롯과 함께 정리한다.
+     */
     @Override
     public OrderViewResponse.Order startCheckout(UUID campaignId, UUID ticketId) {
         if (campaignId == null || ticketId == null) throw invalidRequest();
-        CheckoutStartOutcome outcome = transactions.execute(status -> {
-            var existingOrder = repository.findByTicketId(ticketId);
-            if (existingOrder.isPresent()) {
-                PurchaseOrder existing = existingOrder.get();
-                if (!Objects.equals(existing.campaignId(), campaignId)) {
-                    throw new OrderException(OrderException.Code.CONFLICT,
-                            "Ticket already belongs to another campaign order");
-                }
-                return new CheckoutStartOutcome(toResponse(existing), null);
+        PurchaseOrder existing = findCheckoutOrder(campaignId, ticketId);
+        if (existing != null) return resumeCheckout(existing);
+        AdmissionResponse.QueueTicket ticket = admission.requireCheckoutSlot(campaignId, ticketId);
+        // 같은 ticket의 동시 요청은 admission counter 잠금을 기다린 뒤 여기서 직렬화된다. 잠금 뒤 한 번 더
+        // 확인해야 두 요청이 각자 주문을 insert해 unique(ticket_id) 500을 내지 않는다.
+        existing = findCheckoutOrder(campaignId, ticketId);
+        if (existing != null) return resumeCheckout(existing);
+        Instant now = clock.instant();
+        CatalogResponse.SellerSku sku;
+        try {
+            sku = sellerSkus.findOrderableSellerSku(ticket.sellerId(), ticket.skuId(),
+                    ProductSalesChannel.CAMPAIGN, now);
+        } catch (CatalogException exception) {
+            if (exception.code() != CatalogException.Code.PRODUCT_NOT_ORDERABLE) throw exception;
+            admission.releaseCheckoutSlot(campaignId, ticketId, CheckoutSlotReleaseReason.PRODUCT_NOT_ORDERABLE);
+            throw exception;
+        }
+        if (sku == null) {
+            throw new CatalogException(CatalogException.Code.NOT_FOUND, "Campaign SKU not found");
+        }
+        admission.startCheckout(campaignId, ticketId);
+        UUID orderId;
+        try {
+            orderId = transactions.execute(status -> {
+                PurchaseOrder saved = repository.save(new PurchaseOrder(campaignId, ticket.sellerId(), ticketId,
+                        ticket.buyerRef(), OrderState.RESERVED, now.plus(checkoutWindow), null, now, now));
+                items.save(new OrderItem(saved, sku.productId(), ticket.sellerId(), sku.skuId(),
+                        sku.productName(), 1, sku.effectivePriceWon()));
+                return saved.orderId();
+            });
+        } catch (DataIntegrityViolationException duplicate) {
+            // 동시 요청이 같은 ticket의 주문을 먼저 만들었다. unique(ticket_id)가 보장한 그 주문을 이어받는다.
+            existing = findCheckoutOrder(campaignId, ticketId);
+            if (existing == null) throw duplicate;
+            return resumeCheckout(existing);
+        }
+        return reserveCheckoutInventory(requireOrder(orderId));
+    }
+
+    private PurchaseOrder findCheckoutOrder(UUID campaignId, UUID ticketId) {
+        return transactions.execute(status -> {
+            PurchaseOrder existing = repository.findByTicketId(ticketId).orElse(null);
+            if (existing != null && !Objects.equals(existing.campaignId(), campaignId)) {
+                throw new OrderException(OrderException.Code.CONFLICT,
+                        "Ticket already belongs to another campaign order");
             }
-            AdmissionResponse.QueueTicket ticket = admission.requireCheckoutSlot(campaignId, ticketId);
-            // 같은 ticket의 동시 요청은 admission counter 잠금을 기다린 뒤 여기서 직렬화된다. 잠금 뒤 한 번 더
-            // 확인해야 두 요청이 각자 주문을 insert해 unique(ticket_id) 500을 내지 않는다.
-            var afterAdmission = repository.findByTicketId(ticketId);
-            if (afterAdmission.isPresent()) {
-                PurchaseOrder existing = afterAdmission.get();
-                if (!Objects.equals(existing.campaignId(), campaignId)) {
-                    throw new OrderException(OrderException.Code.CONFLICT,
-                            "Ticket already belongs to another campaign order");
-                }
-                return new CheckoutStartOutcome(toResponse(existing), null);
-            }
-            Instant now = clock.instant();
-            CatalogResponse.SellerSku sku;
-            try {
-                sku = sellerSkus.findOrderableSellerSku(ticket.sellerId(), ticket.skuId(),
-                        ProductSalesChannel.CAMPAIGN, now);
-            } catch (CatalogException exception) {
-                if (exception.code() != CatalogException.Code.PRODUCT_NOT_ORDERABLE) throw exception;
-                admission.releaseCheckoutSlot(campaignId, ticketId,
-                        CheckoutSlotReleaseReason.PRODUCT_NOT_ORDERABLE);
-                return new CheckoutStartOutcome(null, exception);
-            }
-            if (sku == null) {
-                throw new CatalogException(CatalogException.Code.NOT_FOUND, "Campaign SKU not found");
-            }
-            admission.startCheckout(campaignId, ticketId);
-            PurchaseOrder saved = repository.save(new PurchaseOrder(campaignId, ticket.sellerId(), ticketId,
-                    ticket.buyerRef(), OrderState.RESERVED, now.plus(checkoutWindow), null, now, now));
-            items.save(new OrderItem(saved, sku.productId(), ticket.sellerId(), sku.skuId(),
-                    sku.productName(), 1, sku.effectivePriceWon()));
-            InventoryResponse.Reservation reservation = inventory.tryReserve(new InventoryRequest.ReserveInventory(
-                    saved.orderId(), campaignId, ticket.sellerId(), sku.skuId(), 1)).orElse(null);
-            boolean reserved = reservation != null;
-            if (reserved) {
-                if (reservation.locationId() == null) {
-                    throw new OrderException(OrderException.Code.CONFLICT,
-                            "Inventory reservation did not include a fulfillment location");
-                }
-                saved.setFulfillmentLocationId(reservation.locationId());
-            }
-            if (!reserved) {
-                updateOrderState(saved.orderId(), OrderState.FAILED, null, clock.instant());
-                admission.releaseCheckoutSlot(campaignId, ticketId,
-                        CheckoutSlotReleaseReason.INVENTORY_UNAVAILABLE);
-            }
-            return new CheckoutStartOutcome(toResponse(requireOrder(saved.orderId())), null);
+            return existing;
         });
-        if (outcome.failure() != null) throw outcome.failure();
-        return outcome.response();
+    }
+
+    /** 이미 만들어진 주문을 반환한다. 재고 예약 단계가 끝나지 않은 RESERVED 주문은 그 단계부터 이어서 진행한다. */
+    private OrderViewResponse.Order resumeCheckout(PurchaseOrder existing) {
+        if (existing.state() == OrderState.RESERVED && existing.fulfillmentLocationId() == null
+                && clock.instant().isBefore(existing.checkoutExpiresAt())) {
+            return reserveCheckoutInventory(existing);
+        }
+        return find(existing.orderId());
+    }
+
+    private OrderViewResponse.Order reserveCheckoutInventory(PurchaseOrder order) {
+        UUID orderId = order.orderId();
+        OrderItem item = transactions.execute(status -> items.findByOrderOrderIdOrderBySkuIdAsc(orderId)).getFirst();
+        InventoryResponse.Reservation reservation = inventory.tryReserve(new InventoryRequest.ReserveInventory(
+                orderId, order.campaignId(), order.sellerId(), item.skuId(), 1)).orElse(null);
+        if (reservation == null) {
+            failCheckout(order);
+            return find(orderId);
+        }
+        if (reservation.locationId() == null) {
+            // 위치 없는 예약은 이행할 수 없다. 예약을 풀고 주문을 닫은 뒤 호출자에게 알린다.
+            inventory.releaseAll(orderId);
+            failCheckout(order);
+            throw new OrderException(OrderException.Code.CONFLICT,
+                    "Inventory reservation did not include a fulfillment location");
+        }
+        Boolean confirmed = transactions.execute(status -> {
+            PurchaseOrder locked = lockOrder(orderId);
+            if (locked.state() != OrderState.RESERVED) return false;
+            locked.setFulfillmentLocationId(reservation.locationId());
+            return true;
+        });
+        // 예약하는 사이 주문이 취소·만료돼 이미 닫혔다면 방금 잡은 재고를 돌려준다(releaseAll은 멱등).
+        if (!Boolean.TRUE.equals(confirmed)) inventory.releaseAll(orderId);
+        return find(orderId);
+    }
+
+    /** 재고를 얻지 못한 주문을 FAILED로 닫고 슬롯을 돌려준다. 슬롯 해제는 멱등이라 재시도해도 안전하다. */
+    private void failCheckout(PurchaseOrder order) {
+        transactions.executeWithoutResult(status -> {
+            PurchaseOrder locked = lockOrder(order.orderId());
+            if (locked.state() == OrderState.RESERVED) {
+                updateOrderState(order.orderId(), OrderState.FAILED, null, clock.instant());
+            }
+        });
+        admission.releaseCheckoutSlot(order.campaignId(), order.ticketId(),
+                CheckoutSlotReleaseReason.INVENTORY_UNAVAILABLE);
     }
 
     @Override
@@ -224,6 +260,9 @@ public final class OrderServiceImpl implements OrderService {
             preparedAttempt = payments.prepareInitial(orderId, BigDecimal.valueOf(paymentAmountWon(orderId)));
         }
         PaymentResponse attempt = preparedAttempt;
+        // Seller 정지 여부는 catalog 소유 조회라 주문 transaction 밖에서 읽는다. 정지는 주문 상태 변경 직전
+        // 판정에만 쓰고, 그 사이 정지된 Seller는 다음 결제 요청이 막는다.
+        boolean sellerDisabled = sellerStanding != null && sellerStanding.isDisabled(currentOrder.sellerId());
         PurchaseOrder prepared = transactions.execute(status -> {
             PurchaseOrder order = lockOrder(orderId);
             if (order.state() == OrderState.RESERVED && !clock.instant().isBefore(order.checkoutExpiresAt())) {
@@ -233,7 +272,7 @@ public final class OrderServiceImpl implements OrderService {
             if (order.state() != OrderState.RESERVED && order.state() != OrderState.PAYMENT_SUBMITTED) {
                 return requireOrder(orderId);
             }
-            if (sellerStanding != null && sellerStanding.isDisabled(order.sellerId())) {
+            if (sellerDisabled) {
                 throw new OrderException(OrderException.Code.CONFLICT, "Seller is not accepting orders");
             }
             if (order.source() == OrderSource.CAMPAIGN) {
@@ -315,7 +354,7 @@ public final class OrderServiceImpl implements OrderService {
                 && order.state() != OrderState.CANCEL_PENDING && order.state() != OrderState.PAYMENT_VOID_PENDING) {
             return find(orderId);
         }
-        if (payment != null && paymentProcess != null && paymentProcess.enabled()
+        if (payment != null
                 && (order.state() == OrderState.CANCEL_PENDING || order.state() == OrderState.PAYMENT_VOID_PENDING)) {
             return completeOrderProcess(orderId, payment, order.state());
         }
@@ -358,7 +397,20 @@ public final class OrderServiceImpl implements OrderService {
     }
 
     private OrderViewResponse.Order cancelLocked(UUID orderId, String idempotencyKey) {
-        PurchaseOrder current = transactions.execute(status -> {
+        // 결제 캡처 펜스는 payment 소유 transaction이라 주문 transaction 밖에서 저장한다. 펜스는 단조·멱등이므로
+        // 먼저 저장해도 안전하다. 첫 pass는 펜스가 필요한 상태인지만 판정하고 아무것도 바꾸지 않으며, 필요하면
+        // 펜스를 저장한 뒤 같은 transaction을 다시 실행한다. 두 번째 pass도 주문 잠금 아래에서 상태를 다시 확인한다.
+        PurchaseOrder current = markCancelRequested(orderId, false);
+        if (current == null) {
+            payments.prohibitNewOrderCapture(orderId);
+            current = markCancelRequested(orderId, true);
+        }
+        return finishCancel(orderId, idempotencyKey, current);
+    }
+
+    /** 펜스가 필요한데 아직 저장되지 않았으면 null을 반환하고 주문을 바꾸지 않는다. */
+    private PurchaseOrder markCancelRequested(UUID orderId, boolean fenceStored) {
+        return transactions.execute(status -> {
             PurchaseOrder order = lockOrder(orderId);
             if (order.state() == OrderState.PAID) {
                 // 결제 완료 주문은 취소로 되돌릴 수 없다. 200 무변경 응답은 구매자에게 취소 성공으로 읽히므로
@@ -379,25 +431,20 @@ public final class OrderServiceImpl implements OrderService {
                 return requireOrder(orderId);
             }
             if (order.state() != OrderState.CANCEL_PENDING) {
-                // 취소 요청과 캡처 펜스를 같은 트랜잭션에 기록한다. 복구·승인 콜백이 이 뒤에
-                // AUTHORIZED 결제의 새 capture 를 시작하지 못한다(이미 시작된 capture 는 계속 복구).
-                payments.prohibitNewOrderCapture(orderId);
+                // 복구·승인 콜백이 이 뒤에 AUTHORIZED 결제의 새 capture 를 시작하지 못한다
+                // (이미 시작된 capture 는 계속 복구).
+                if (!fenceStored) return null;
                 updateOrderState(orderId, OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
             }
             return requireOrder(orderId);
         });
+    }
+
+    private OrderViewResponse.Order finishCancel(UUID orderId, String idempotencyKey, PurchaseOrder current) {
         if (current.state().isTerminal()) return find(orderId);
         PaymentResponse payment = payments.find(orderId);
         if (payment == null) return cancelWithoutPayment(orderId);
-        if (paymentProcess != null && paymentProcess.enabled()) {
-            return completeOrderProcess(orderId, payment, OrderState.CANCEL_PENDING);
-        }
-        payment = payments.reconcileForCancellation(orderId, idempotencyKey);
-        if (payment.state() == PaymentState.AUTHORIZED
-                || (payment.state() == PaymentState.DECLINED && payment.authorizationActive())) {
-            payment = payments.voidAuthorization(orderId, idempotencyKey + ":void");
-        }
-        return applyPayment(orderId, payment);
+        return completeOrderProcess(orderId, payment, OrderState.CANCEL_PENDING);
     }
 
     private OrderViewResponse.Order completeOrderProcess(UUID orderId, PaymentResponse payment, OrderState state) {
@@ -519,9 +566,6 @@ public final class OrderServiceImpl implements OrderService {
     }
 
     private OrderViewResponse.Order applyPayment(UUID orderId, PaymentResponse snapshot) {
-        if (paymentProcess == null || !paymentProcess.enabled()) {
-            return applyPaymentLegacy(orderId, snapshot);
-        }
         PaymentResponse payment = Objects.requireNonNullElse(payments.find(orderId), snapshot);
         PurchaseOrder preview = findOrder(orderId);
         PaymentProcessOutcome outcome = paymentOutcome(payment, preview.state());
@@ -581,70 +625,6 @@ public final class OrderServiceImpl implements OrderService {
                     ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_PENDING;
             case CAPTURED, VOIDED -> throw new IllegalStateException("Terminal payment state requires process");
         };
-    }
-
-    private OrderViewResponse.Order applyPaymentLegacy(UUID orderId, PaymentResponse snapshot) {
-        return transactions.execute(status -> {
-            PurchaseOrder order = lockOrder(orderId);
-            // 잠금 밖에서 받은 스냅숏 대신 주문 행 잠금 아래에서 결제 상태를 다시 읽는다. 다른 인스턴스가 그
-            // 사이 PAID를 커밋했으면 스냅숏은 오래된 값이다(EXP-118 H2, CheckoutPaymentServiceImpl과 같은 이유).
-            PaymentResponse payment = Objects.requireNonNullElse(payments.find(orderId), snapshot);
-            if (order.source() == OrderSource.CAMPAIGN) {
-                buyerLockRepository.lockBuyer(order.campaignId() + ":" + order.buyerRef());
-                admission.releaseCheckoutSlot(order.campaignId(), order.ticketId(),
-                        CheckoutSlotReleaseReason.INITIAL_AUTHORIZE_SUBMITTED);
-            }
-            OrderState next = switch (payment.state()) {
-                case CAPTURED -> {
-                    recordCapture(order, payment);
-                    if (order.state() != OrderState.PAID) inventory.claimAll(orderId);
-                    yield OrderState.PAID;
-                }
-                case DECLINED -> {
-                    if (payment.authorizationActive()) yield OrderState.PAYMENT_VOID_PENDING;
-                    inventory.releaseAll(orderId);
-                    yield order.state() == OrderState.CANCEL_PENDING ? OrderState.CANCELLED : OrderState.FAILED;
-                }
-                case VOIDED -> {
-                    inventory.releaseAll(orderId);
-                    yield order.state() == OrderState.CANCEL_PENDING ? OrderState.CANCELLED : OrderState.FAILED;
-                }
-                case VOID_PENDING -> order.state() == OrderState.CANCEL_PENDING
-                        ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_VOID_PENDING;
-                case UNKNOWN -> order.state() == OrderState.CANCEL_PENDING
-                        ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_UNKNOWN;
-                case NOT_STARTED -> order.state() == OrderState.CANCEL_PENDING
-                        ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_SUBMITTED;
-                case AUTHORIZATION_PENDING, AUTHORIZED, CAPTURE_PENDING -> order.state() == OrderState.CANCEL_PENDING
-                        ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_PENDING;
-            };
-            updateOrderState(orderId, next, payment.attemptId(), clock.instant());
-            if (next == OrderState.PAID) fulfillmentService.initialize(orderId);
-            if (next.isTerminal() && !payment.authorizationActive() && payment.attemptId() != null) {
-                payments.markOwnerApplied(payment.attemptId());
-            }
-            return toResponse(requireOrder(orderId));
-        });
-    }
-
-    private void recordCapture(PurchaseOrder order, PaymentResponse payment) {
-        if (payment.attemptId() == null) {
-            throw new OrderException(OrderException.Code.CONFLICT, "Captured payment has no attempt id");
-        }
-        List<OrderItem> orderItems = items.findByOrderOrderIdOrderBySkuIdAsc(order.orderId());
-        if (orderItems.isEmpty()) {
-            throw new OrderException(OrderException.Code.CONFLICT, "Captured order has no item snapshot");
-        }
-        UUID sellerId = orderItems.get(0).sellerId();
-        long grossAmountWon = 0;
-        for (OrderItem item : orderItems) {
-            if (!sellerId.equals(item.sellerId())) {
-                throw new OrderException(OrderException.Code.CONFLICT, "Captured order contains multiple sellers");
-            }
-            grossAmountWon = Math.addExact(grossAmountWon, item.lineTotalWon());
-        }
-        settlement.recordCapture(new SettlementPostingRequest.Capture(
-                order.orderId(), payment.attemptId(), sellerId, grossAmountWon));
     }
 
     private void expire(PurchaseOrder order) {
@@ -890,7 +870,6 @@ public final class OrderServiceImpl implements OrderService {
         return total;
     }
 
-    private record CheckoutStartOutcome(OrderViewResponse.Order response, CatalogException failure) { }
     static final class HistoryReader {
 
     private static final int DEFAULT_PAGE_SIZE = 10;

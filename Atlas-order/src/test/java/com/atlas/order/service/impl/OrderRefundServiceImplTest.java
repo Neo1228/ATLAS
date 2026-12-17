@@ -148,7 +148,6 @@ class OrderRefundServiceImplTest {
         PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         RefundPaymentProcessService process = mock(RefundPaymentProcessService.class);
-        when(process.enabled()).thenReturn(true);
         OrderRefundServiceImpl service = new OrderRefundServiceImpl(transactions, orders, items, fulfillments, refunds,
                 mock(OrderReturnRepository.class), mock(InventoryService.class), settlement, payments,
                 Clock.fixed(Instant.parse("2026-01-02T00:00:00Z"), ZoneOffset.UTC), Optional.empty(), seller -> false);
@@ -300,11 +299,13 @@ class OrderRefundServiceImplTest {
                 mock(OrderFulfillmentRepository.class), refunds, mock(OrderReturnRepository.class), inventory,
                 settlement, payments, Clock.fixed(Instant.parse("2026-01-02T00:00:00Z"), ZoneOffset.UTC),
                 Optional.empty(), seller -> false);
+        RefundPaymentProcessService process = mock(RefundPaymentProcessService.class);
+        service.setRefundPaymentProcessService(process);
 
         service.reconcilePayPalRefund(operationId);
 
-        verify(settlement).recordRefund(any());
-        verify(payments).markRefundApplied(operationId);
+        // 정산·재고 반영은 process 단계가 맡는다. claim 거절 환불은 재고를 복원하지 않는다.
+        verify(process).schedule(eq(refundId), eq(operationId), eq(OrderRefundPaymentStatus.COMPLETED), any());
         verifyNoInteractions(inventory);
     }
 
@@ -572,6 +573,7 @@ class OrderRefundServiceImplTest {
         private final PurchaseOrder order = mock(PurchaseOrder.class);
         private final OrderItem item = mock(OrderItem.class);
         private final OrderFulfillment fulfillment = mock(OrderFulfillment.class);
+        private final RefundPaymentProcessService process = mock(RefundPaymentProcessService.class);
 
         @BeforeEach
         void setUp() {
@@ -682,6 +684,7 @@ class OrderRefundServiceImplTest {
             when(refunds.completedRefundedQuantitiesByOrder(orderId)).thenReturn(Map.of(itemId, 3));
             when(refunds.findSummary(orderId)).thenReturn(Optional.empty());
 
+            service.setRefundPaymentProcessService(process);
             TransactionSynchronizationManager.setActualTransactionActive(true);
             try {
                 service.reconcilePayPalRefund(operationId);
@@ -690,6 +693,7 @@ class OrderRefundServiceImplTest {
             }
 
             // staged 재입고는 별도 worker가 commit 뒤 처리한다. 외부 transaction 안에서 원격 HTTP를 호출하지 않는다.
+            verify(process).schedule(eq(refundId), eq(operationId), eq(OrderRefundPaymentStatus.COMPLETED), any());
             verify(restock, never()).dispatch(any());
         }
 

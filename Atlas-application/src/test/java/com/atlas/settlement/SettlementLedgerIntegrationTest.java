@@ -1,7 +1,7 @@
 package com.atlas.settlement;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.order.dto.response.OrderViewResponse;
@@ -144,8 +144,8 @@ class SettlementLedgerIntegrationTest extends PayPalIntegrationTestSupport {
                 FOR EACH ROW EXECUTE FUNCTION fail_seller_payable_entry()
                 """);
         try {
-        assertThatThrownBy(() -> checkoutPayments.completeApproval(checkout.checkoutId(), providerOrderId))
-                .isInstanceOf(RuntimeException.class);
+        assertThatCode(() -> checkoutPayments.completeApproval(checkout.checkoutId(), providerOrderId))
+                .doesNotThrowAnyException();
             assertThat(journalCount(pending.paymentAttemptId())).isZero();
             OrderViewResponse.Order unchanged = orders.find(pending.orderId());
             assertThat(unchanged.state()).isEqualTo(OrderState.PAYMENT_PENDING);

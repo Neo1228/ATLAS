@@ -57,7 +57,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(properties = {
         "atlas.refund.outbox.enabled=true",
         "atlas.payment.outbox.enabled=true",
-        "atlas.refund.preparation.enabled=true",
         "atlas.refund.payment-process.enabled=true",
         "atlas.refund.outbox.relay.enabled=false",
         "atlas.refund.outbox.consumer.enabled=false",
@@ -104,10 +103,10 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
         RefundResponse.Refund requested = refunds.refund(request(fixture, "refund-outbox-key"));
 
         assertThat(requested.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.PENDING);
-        assertThat(preparation.pendingCount()).isEqualTo(1);
-        assertThat(refundRepository.paymentOperationId(requested.refundId())).isEmpty();
-        assertThat(outboxRepository.find(requested.refundId())).isEmpty();
-        assertThat(preparation.resumePending(10)).isEqualTo(1);
+        // 호출자가 commit 직후 준비를 끝내므로 준비 행은 DONE이고 payment operation과 outbox 행이 이미 있다.
+        assertThat(preparation.pendingCount()).isZero();
+        assertThat(refundRepository.preparationStatus(requested.refundId())).contains("DONE");
+        assertThat(refundRepository.paymentOperationId(requested.refundId())).isPresent();
         RefundPaymentOutboxRow pending = outboxRepository.find(requested.refundId()).orElseThrow();
         assertThat(pending.status()).isEqualTo("PENDING");
         assertThat(pending.paymentOperationId()).isNotNull();
@@ -146,7 +145,6 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
     void refundResultEnqueuesOutboxRelaysAndIsConsumedIdempotently() {
         Fixture fixture = paidOrder();
         RefundResponse.Refund requested = refunds.refund(request(fixture, "refund-result-outbox-key"));
-        assertThat(preparation.resumePending(10)).isEqualTo(1);
         assertThat(preparation.pendingCount()).isZero();
         RefundPaymentOutboxRow pending = outboxRepository.find(requested.refundId()).orElseThrow();
         List<RefundResponse.RefundEvent> commands = new ArrayList<>();
@@ -185,7 +183,6 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
     void failedRelayDefersOutboxAndRetriesWithoutLosingEvent() {
         Fixture fixture = paidOrder();
         RefundResponse.Refund requested = refunds.refund(request(fixture, "refund-relay-fail-key"));
-        assertThat(preparation.resumePending(10)).isEqualTo(1);
 
         assertThatThrownBy(() -> outbox.relay(10, Duration.ofSeconds(30), ignored -> {
             throw new IllegalStateException("broker down");

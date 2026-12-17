@@ -11,8 +11,6 @@ import java.util.UUID;
  * 각자의 transaction에서 호출한다. 같은 단계는 lease와 멱등 계약으로 반복 실행할 수 있다.
  */
 public interface OrderPaymentProcessService {
-    boolean enabled();
-
     void schedule(UUID orderId, UUID attemptId, PaymentProcessOutcome outcome, boolean campaign, Instant now);
 
     /** lease를 잡은 뒤 아직 끝나지 않은 단계를 순서대로 실행한다. 다른 작업자가 lease를 잡았으면 false. */

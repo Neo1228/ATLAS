@@ -521,6 +521,16 @@ public class OrderRefundRepository {
                 """, Timestamp.from(now), refundId, leaseToken) == 1;
     }
 
+    /** 호출자가 동기 경로에서 준비를 끝냈을 때 lease 없이 준비 행을 DONE 으로 만든다. 이미 끝난 행은 건드리지 않는다. */
+    public void completePreparation(UUID refundId, Instant now) {
+        jdbc.update("""
+                UPDATE refund_payment_preparation
+                SET status = 'DONE', lease_token = NULL, lease_until = NULL,
+                    last_error_code = NULL, updated_at = ?
+                WHERE refund_id = ? AND status = 'PENDING'
+                """, Timestamp.from(now), refundId);
+    }
+
     public String failPreparation(UUID refundId, UUID leaseToken, String errorCode, Instant nextAttemptAt,
             Instant now, int maxAttempts) {
         return jdbc.queryForObject("""

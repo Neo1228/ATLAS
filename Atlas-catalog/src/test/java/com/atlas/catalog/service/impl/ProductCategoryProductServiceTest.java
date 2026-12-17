@@ -25,7 +25,6 @@ import com.atlas.catalog.repository.ProductListingProjectionRepository;
 import com.atlas.catalog.repository.ProductRepository;
 import com.atlas.catalog.repository.SellerRepository;
 import com.atlas.catalog.repository.SellerSkuRepository;
-import com.atlas.inventory.service.InventoryService;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -35,6 +34,7 @@ import java.util.UUID;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import com.atlas.catalog.dto.request.ProductCategoryRequest;
+import com.atlas.catalog.service.ProductInventoryPoolOutboxService;
 import org.junit.jupiter.api.Nested;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -45,12 +45,13 @@ class ProductCategoryProductServiceTest {
     private final ProductCategoryAssignmentRepository categoryAssignments =
             mock(ProductCategoryAssignmentRepository.class);
     private final SellerSkuRepository sellerSkus = mock(SellerSkuRepository.class);
-    private final InventoryService inventory = mock(InventoryService.class);
+    private final ProductInventoryPoolOutboxService inventoryPoolOutbox =
+            mock(ProductInventoryPoolOutboxService.class);
     private final ProductListingProjectionRepository listingProjections =
             mock(ProductListingProjectionRepository.class);
     private final ProductChangeEventRepository changeEvents = mock(ProductChangeEventRepository.class);
     private final ProductServiceImpl service = new ProductServiceImpl(sellers, products, categories,
-            categoryAssignments, sellerSkus, inventory, Clock.systemUTC(), listingProjections,
+            categoryAssignments, sellerSkus, inventoryPoolOutbox, Clock.systemUTC(), listingProjections,
             changeEvents, mock(PlatformTransactionManager.class));
     private final UUID sellerId = UUID.randomUUID();
     private final UUID categoryId = UUID.randomUUID();
