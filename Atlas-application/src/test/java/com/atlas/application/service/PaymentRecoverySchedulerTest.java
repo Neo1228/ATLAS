@@ -256,7 +256,7 @@ class PaymentRecoverySchedulerTest {
 
         worker.poll();
 
-        verify(refunds).reconcilePayPalRefund(refundId);
+        verify(refunds).reconcilePayPalRefundResult(refundId);
         verify(recovery).complete(job);
     }
 
@@ -395,7 +395,7 @@ class PaymentRecoverySchedulerTest {
 
             assertThat(response).isSameAs(checkout);
             verify(payments).retryRefundOperation(operationId);
-            verify(refunds).reconcilePayPalRefund(operationId);
+            verify(refunds).reconcilePayPalRefundResult(operationId);
             assertThat(meters.get("atlas.order.inventory.claim_compensation.retry.requests")
                     .tag("result", "started").counter().count()).isEqualTo(1);
             assertThat(meters.get("atlas.order.inventory.claim_compensation.retry.operations")

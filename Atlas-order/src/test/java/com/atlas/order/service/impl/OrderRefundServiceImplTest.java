@@ -92,6 +92,22 @@ import static org.mockito.Mockito.times;
 
 class OrderRefundServiceImplTest {
     @Test
+    void asyncResultDeliverySkipsSynchronousReconcile() {
+        OrderRefundRepository refunds = mock(OrderRefundRepository.class);
+        PaymentService payments = mock(PaymentService.class);
+        OrderRefundServiceImpl service = new OrderRefundServiceImpl(mock(PlatformTransactionManager.class),
+                mock(OrderRepository.class), mock(OrderItemRepository.class), mock(OrderFulfillmentRepository.class),
+                refunds, mock(OrderReturnRepository.class), mock(InventoryService.class),
+                mock(SettlementService.class), payments, Clock.fixed(Instant.parse("2026-01-02T00:00:00Z"), ZoneOffset.UTC),
+                Optional.empty(), seller -> false);
+        service.setResultEventAsyncDelivery(true);
+
+        service.reconcilePayPalRefundResult(UUID.randomUUID());
+
+        verifyNoInteractions(payments, refunds);
+    }
+
+    @Test
     void replaysRefundWhenDatabaseUuidOrderDiffersFromJavaNaturalOrder() {
         UUID sellerId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();

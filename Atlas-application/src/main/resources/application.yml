@@ -309,6 +309,10 @@ atlas:
       purge-initial-delay: PT5M
       purge-interval: PT10M
   refund:
+    result-event:
+      # P2 rollout switch. true면 자동 반영 경로가 동기 reconcile을 생략하고 payment outbox 결과 event consumer에 맡긴다.
+      # payment outbox write, relay, consumer를 함께 켠 환경에서만 사용한다.
+      async-delivery: ${ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY:false}
     outbox:
       # P2 rollout switch. true면 환불 provider 실행을 outbox와 Kafka event로 분리한다.
       enabled: ${ATLAS_REFUND_OUTBOX_ENABLED:false}

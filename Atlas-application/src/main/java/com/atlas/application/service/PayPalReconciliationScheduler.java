@@ -206,7 +206,7 @@ public class PayPalReconciliationScheduler {
         PullResult result = transactionTemplate.execute(status ->
                 pullPayments.applyRefund(operationId, snapshot, factsHash));
         if (result != null && !result.duplicate() && result.refundOperationId() != null) {
-            orderRefunds.reconcilePayPalRefund(result.refundOperationId());
+            orderRefunds.reconcilePayPalRefundResult(result.refundOperationId());
         }
     }
 

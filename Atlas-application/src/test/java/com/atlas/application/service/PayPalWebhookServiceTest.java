@@ -148,13 +148,13 @@ class PayPalWebhookServiceTest {
             assertThat(ownerLockHeld).isFalse();
             assertThat(transactionActive).isFalse();
             return null;
-        }).when(refunds).reconcilePayPalRefund(refundOperationId);
+        }).when(refunds).reconcilePayPalRefundResult(refundOperationId);
 
         PayPalWebhookService webhookService = new PayPalWebhookService(transactionManager, payments, mock(OrderService.class),
                 mock(CheckoutPaymentService.class), refunds, mock(PayPalWebhookRetryService.class));
         webhookService.handle(signature(), "{}");
 
-        verify(refunds).reconcilePayPalRefund(refundOperationId);
+        verify(refunds).reconcilePayPalRefundResult(refundOperationId);
         verify(transactionManager).commit(any());
     }
 

@@ -71,7 +71,7 @@ public class ClaimCompensationOperatorService {
         for (UUID operationId : operations) {
             try {
                 payments.retryRefundOperation(operationId);
-                orderRefunds.reconcilePayPalRefund(operationId);
+                orderRefunds.reconcilePayPalRefundResult(operationId);
                 PaymentRefundResponse result = payments.findRefundOperation(operationId);
                 retryOperationCounter(result == null ? "pending" : resultLabel(result.status())).increment();
             } catch (RuntimeException failure) {

@@ -60,6 +60,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -90,6 +91,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     private final ProviderAdjustment providerAdjustments;
     private RefundPaymentProcessService refundProcess;
     private RefundPaymentOutboxService refundOutbox;
+    private boolean resultEventAsyncDelivery;
 
 
     public OrderRefundServiceImpl(PlatformTransactionManager transactionManager, OrderRepository orders,
@@ -134,6 +136,12 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     @Autowired(required = false)
     void setRefundPaymentOutboxService(RefundPaymentOutboxService refundOutbox) {
         this.refundOutbox = refundOutbox;
+    }
+
+    @Autowired(required = false)
+    void setResultEventAsyncDelivery(
+            @Value("${atlas.refund.result-event.async-delivery:false}") boolean resultEventAsyncDelivery) {
+        this.resultEventAsyncDelivery = resultEventAsyncDelivery;
     }
 
     @Override
@@ -485,6 +493,12 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         return finalizeRefund(paymentOperationId, () -> refunds.findByPaymentOperationId(paymentOperationId)
                 .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND,
                         "Order refund request not found")));
+    }
+
+    @Override
+    public void reconcilePayPalRefundResult(UUID paymentOperationId) {
+        if (resultEventAsyncDelivery) return;
+        reconcilePayPalRefund(paymentOperationId);
     }
 
     @Override

@@ -38,9 +38,12 @@
 | relay 전송 실패 | outbox PENDING 유지, lease 반납과 backoff 재시도 |
 | consumer 처리 실패 | inbox lease 반납, Kafka backoff 재시도와 DLQ 보존 |
 | 중복 event 소비 | inbox와 주문 환불 reconcile 멱등 경로로 원장·재고 중복 0 |
+| `atlas.refund.result-event.async-delivery=true` | 자동 reconcile 호출자가 동기 반영을 생략하고 payment 결과 event consumer가 반영 |
+| 운영자 수동 만료 환불 처리 | 자동 경로와 별개로 동기 reconcile 유지 |
 
 - 기존 동기 reconcile 호출자를 한 번에 모두 제거하지 않고 옵트인 경로와 병행
-- 동기 호출자 제거와 shadow 대사는 후속 P2·P4 작업
+- `atlas.refund.result-event.async-delivery=true`는 payment outbox write, relay, consumer를 함께 켠 환경에서만 사용
+- 운영자 수동 만료 환불 처리와 shadow 대사는 후속 P2·P4 작업
 
 ## 검증
 

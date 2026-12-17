@@ -60,7 +60,7 @@ public class PayPalWebhookService {
             // 환불 반영은 주문·환불 process manager의 자기 transaction에서 실행해야 한다.
             // payment webhook transaction 안에서 부르면 REQUIRED 전파로 같은 transaction에 합쳐져
             // 정산 실패가 결제 webhook commit까지 rollback한다(ADR-0209).
-            refunds.reconcilePayPalRefund(result.refundOperationId());
+            refunds.reconcilePayPalRefundResult(result.refundOperationId());
         }
         if (result.captureConfirmed() && result.paymentAttemptId() != null) {
             PaymentResponse payment = payments.findByAttemptId(result.paymentAttemptId());
