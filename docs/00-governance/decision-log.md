@@ -304,7 +304,7 @@
 | D-292 | ✓ 확정 | P1 기존 이벤트 경로에 relay oldest age, DLQ record 수와 나이, 정산 drift row 관측 추가, 경로별 shadow 대사와 승격 판단 기준 고정. Kafka 기본 경로 승격은 shadow와 장애 회차 전까지 보류 | [ADR-0206](../02-decisions/adr/ADR-0206-eda-transition-program-and-boundaries.md), [EDA P1 shadow 대사](../02-decisions/eda-p1-shadow-reconciliation.md), [#1361](https://github.com/Neo1228/ATLAS/issues/1361) |
 | D-293 | ✓ 확정 | P1 shadow, 장애 회차에서 알림, 감사 mismatch 0, DLQ 5건과 replay 3건 확인, 정산, 검색, 예약의 기존 정합성 결과 합산. Kafka 기본 경로 승격 0건, 기존 이벤트 경로 옵트인 유지 | [EDA P1 shadow 대사](../02-decisions/eda-p1-shadow-reconciliation.md), [EXP-230](../03-experiments/EXP-230-eda-p1-shadow-reconciliation.md), [#1361](https://github.com/Neo1228/ATLAS/issues/1361) |
 | D-294 | ✓ 확정 | 주문 단일 결제 결과 적용에 `order_payment_process` 영속 process manager 도입. settlement, inventory, admission, finalize, owner 적용을 local transaction 단계로 분리하고 lease와 재시도, 기본 활성 rollout flag 운영 | [ADR-0207](../02-decisions/adr/ADR-0207-order-payment-result-process-manager.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
-| D-295 | ✓ 확정 | 로컬 checkout 결제 결과 적용에 `checkout_payment_process` 영속 process manager 도입. settlement, inventory, coupon, finalize, owner 적용을 local transaction 단계로 분리하고 원격 예약 checkout은 기존 경로 유지 | [ADR-0208](../02-decisions/adr/ADR-0208-checkout-payment-result-process-manager.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
+| D-295 | ✓ 확정 | checkout 결제 결과 적용에 `checkout_payment_process` 영속 process manager 도입. settlement, inventory, coupon, finalize, owner 적용을 local transaction 단계로 분리하고 원격 claim 확정 capture까지 적용, claim 대기·취소는 기존 경로 유지 | [ADR-0208](../02-decisions/adr/ADR-0208-checkout-payment-result-process-manager.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 
 <!-- markdownlint-disable MD033 -->
 

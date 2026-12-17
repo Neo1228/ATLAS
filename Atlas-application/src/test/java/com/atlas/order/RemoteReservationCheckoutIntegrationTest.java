@@ -96,6 +96,7 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         properties.add("atlas.order-inventory-reservation.location-endpoints", () -> endpointConfiguration());
         properties.add("atlas.order-inventory-reservation.read-timeout", () -> "PT6S");
         properties.add("atlas.order-inventory-reservation.recovery.base-backoff", () -> "PT1S");
+        properties.add("atlas.checkout.payment-process.enabled", () -> "true");
     }
 
     @Autowired private MockMvc mockMvc;
@@ -337,6 +338,9 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         assertThat(paid.state()).isEqualTo(BuyerCheckoutState.PAID);
         assertThat(orderStates(reserved.checkoutId())).isEqualTo("PAID");
         assertThat(workflowStates(reserved.checkoutId())).isEqualTo("CLAIMED");
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM checkout_payment_process WHERE checkout_id = ?",
+                String.class, reserved.checkoutId())).isEqualTo("DONE");
         assertThat(captureRequestCount() - capturesBefore).isEqualTo(1);
         assertThat(localReservations(fixture)).isZero();
         assertThat(takeCommand(5, TimeUnit.SECONDS).getPath())
