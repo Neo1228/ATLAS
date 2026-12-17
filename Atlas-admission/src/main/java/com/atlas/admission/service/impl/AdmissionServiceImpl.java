@@ -113,56 +113,75 @@ public class AdmissionServiceImpl implements AdmissionService {
         });
     }
 
-    @Transactional
     public AdmissionResponse.QueueTicket join(AdmissionRequest.JoinQueue request) {
         if (request == null || request.campaignId() == null || blank(request.skuId())
                 || request.skuId().length() > 128 || blank(request.buyerRef()) || request.buyerRef().length() > 256
                 || blank(request.idempotencyKey()) || request.idempotencyKey().length() > 256) {
             throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST, "Invalid queue join request");
         }
-        AdmissionResponse.QueueTicket prior = findByKey(request.campaignId(), request.idempotencyKey());
-        if (prior != null) return replayPrior(prior, request);
-        Optional<AdmissionResponse.Campaign> openCampaign = campaigns.findOpenForAdmission(
-                request.campaignId(), request.skuId());
-        if (openCampaign.isEmpty()) {
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        AdmissionResponse.QueueTicket prior = template.execute(status -> {
+            AdmissionResponse.QueueTicket found = findByKey(request.campaignId(), request.idempotencyKey());
+            return found == null ? null : replayPrior(found, request);
+        });
+        if (prior != null) return prior;
+        Optional<AdmissionResponse.Campaign> preview = template.execute(status ->
+                campaigns.findOpenForAdmission(request.campaignId(), request.skuId()));
+        if (preview == null || preview.isEmpty()) {
+            return Objects.requireNonNull(template.execute(status -> {
+                AdmissionResponse.QueueTicket concurrentPrior = findByKey(request.campaignId(),
+                        request.idempotencyKey());
+                if (concurrentPrior != null) return replayPrior(concurrentPrior, request);
+                throw new CampaignException(CampaignException.Code.NOT_ELIGIBLE,
+                        "Campaign is not open SKU " + request.skuId() + ": " + request.campaignId());
+            }));
+        }
+        // catalog 소유 SKU read는 admission write transaction 밖에서 수행한다.
+        requireSellerSku(preview.get());
+        return Objects.requireNonNull(template.execute(status -> {
+            Optional<AdmissionResponse.Campaign> openCampaign = campaigns.findOpenForAdmission(
+                    request.campaignId(), request.skuId());
+            if (openCampaign.isEmpty()) {
+                AdmissionResponse.QueueTicket concurrentPrior = findByKey(request.campaignId(),
+                        request.idempotencyKey());
+                if (concurrentPrior != null) return replayPrior(concurrentPrior, request);
+                throw new CampaignException(CampaignException.Code.NOT_ELIGIBLE,
+                        "Campaign is not open SKU " + request.skuId() + ": " + request.campaignId());
+            }
+            AdmissionResponse.Campaign campaign = openCampaign.get();
+            queueRepository.createCounterIfAbsent(campaign.sellerId(), campaign.skuId());
+            if (!lockCounter(campaign.sellerId(), campaign.skuId())) {
+                throw new IllegalStateException("Admission counter initialization failed");
+            }
+            AdmissionPolicy policy = requirePolicy(campaign.sellerId(), campaign.skuId());
+            Instant now = clock.instant();
+            expireDueTicketsForSellerSku(campaign.sellerId(), campaign.skuId(), now);
             AdmissionResponse.QueueTicket concurrentPrior = findByKey(request.campaignId(), request.idempotencyKey());
-            if (concurrentPrior != null) return replayPrior(concurrentPrior, request);
-            throw new CampaignException(CampaignException.Code.NOT_ELIGIBLE,
-                    "Campaign is not open SKU " + request.skuId() + ": " + request.campaignId());
-        }
-        AdmissionResponse.Campaign campaign = openCampaign.get();
-        requireSellerSku(campaign);
-        queueRepository.createCounterIfAbsent(campaign.sellerId(), campaign.skuId());
-        if (!lockCounter(campaign.sellerId(), campaign.skuId())) {
-            throw new IllegalStateException("Admission counter initialization failed");
-        }
-        AdmissionPolicy policy = requirePolicy(campaign.sellerId(), campaign.skuId());
-        Instant now = clock.instant();
-        expireDueTicketsForSellerSku(campaign.sellerId(), campaign.skuId(), now);
-        AdmissionResponse.QueueTicket concurrentPrior = findByKey(request.campaignId(), request.idempotencyKey());
-        if (concurrentPrior != null) {
-            requireSamePayload(concurrentPrior, request);
-            return requireTicket(request.campaignId(), concurrentPrior.ticketId());
-        }
-        // 같은 구매자의 live ticket 수는 counter 잠금 안에서 센다: 이 Seller-SKU의 다른 join이 검사와 삽입 사이에 끼어들 수 없다.
-        if (limits.maxLiveTicketsPerBuyer() > 0 && queueRepository.countLiveTickets(
-                campaign.sellerId(), campaign.skuId(), request.buyerRef()) >= limits.maxLiveTicketsPerBuyer()) {
-            throw new AdmissionException(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED,
-                    "Buyer already holds a live ticket for this Seller-SKU: " + request.skuId());
-        }
-        // 빈 slot이 있어도 먼저 기존 대기자를 승격한다. 새 join이 대기자를 추월하지 않게 한다(ADR-0132).
-        promote(campaign.sellerId(), campaign.skuId(), now);
-        short buyerPriority = resolveBuyerPriority(campaign.sellerId(), campaign.skuId(), request.buyerRef(), now);
-        long sequence = queueRepository.incrementSequence(campaign.sellerId(), campaign.skuId());
-        long active = tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(campaign.sellerId(), campaign.skuId());
-        boolean slot = active < policy.getMaxActiveCheckouts();
-        Instant expiresAt = now.plus(campaign.queueTicketTtl());
-        QueueTicket ticket = tickets.save(new QueueTicket(request.campaignId(), campaign.sellerId(), request.skuId(),
-                request.buyerRef(), request.idempotencyKey(), sequence, buyerPriority,
-                slot ? TicketStatus.CHECKOUT_ACTIVE : TicketStatus.WAITING,
-                expiresAt, now, slot ? now : null, slot));
-        return requireTicket(request.campaignId(), ticket.getTicketId());
-
+            if (concurrentPrior != null) {
+                requireSamePayload(concurrentPrior, request);
+                return requireTicket(request.campaignId(), concurrentPrior.ticketId());
+            }
+            // 같은 구매자의 live ticket 수는 counter 잠금 안에서 센다: 이 Seller-SKU의 다른 join이 검사와 삽입 사이에 끼어들 수 없다.
+            if (limits.maxLiveTicketsPerBuyer() > 0 && queueRepository.countLiveTickets(
+                    campaign.sellerId(), campaign.skuId(), request.buyerRef()) >= limits.maxLiveTicketsPerBuyer()) {
+                throw new AdmissionException(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED,
+                        "Buyer already holds a live ticket for this Seller-SKU: " + request.skuId());
+            }
+            // 빈 slot이 있어도 먼저 기존 대기자를 승격한다. 새 join이 대기자를 추월하지 않게 한다(ADR-0132).
+            promote(campaign.sellerId(), campaign.skuId(), now);
+            short buyerPriority = resolveBuyerPriority(campaign.sellerId(), campaign.skuId(),
+                    request.buyerRef(), now);
+            long sequence = queueRepository.incrementSequence(campaign.sellerId(), campaign.skuId());
+            long active = tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(campaign.sellerId(),
+                    campaign.skuId());
+            boolean slot = active < policy.getMaxActiveCheckouts();
+            Instant expiresAt = now.plus(campaign.queueTicketTtl());
+            QueueTicket ticket = tickets.save(new QueueTicket(request.campaignId(), campaign.sellerId(),
+                    request.skuId(), request.buyerRef(), request.idempotencyKey(), sequence, buyerPriority,
+                    slot ? TicketStatus.CHECKOUT_ACTIVE : TicketStatus.WAITING,
+                    expiresAt, now, slot ? now : null, slot));
+            return requireTicket(request.campaignId(), ticket.getTicketId());
+        }));
     }
 
     @Override
@@ -183,55 +202,64 @@ public class AdmissionServiceImpl implements AdmissionService {
     }
 
     @Override
-    @Transactional
     public AdmissionResponse.SellerSkuQueueTicket joinSellerSkuQueue(AdmissionRequest.JoinSellerSkuQueue request) {
         if (request == null || request.sellerId() == null || blank(request.skuId())
                 || request.skuId().length() > 128 || blank(request.buyerRef()) || request.buyerRef().length() > 256
                 || blank(request.idempotencyKey()) || request.idempotencyKey().length() > 256) {
             throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST, "Invalid Seller-SKU queue join request");
         }
-        AdmissionResponse.SellerSkuQueueTicket prior = findHotByKey(request);
-        if (prior != null) return replayHotPrior(prior, request);
-        AdmissionPolicy policy = requireHotPolicy(request.sellerId(), request.skuId());
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        AdmissionResponse.SellerSkuQueueTicket prior = template.execute(status -> {
+            AdmissionResponse.SellerSkuQueueTicket found = findHotByKey(request);
+            return found == null ? null : replayHotPrior(found, request);
+        });
+        if (prior != null) return prior;
+        requireHotPolicy(request.sellerId(), request.skuId());
+        // catalog 소유 SKU read는 admission write transaction 밖에서 수행한다.
         requireHotSellerSku(request.sellerId(), request.skuId());
-        queueRepository.createCounterIfAbsent(request.sellerId(), request.skuId());
-        if (!lockCounter(request.sellerId(), request.skuId())) {
-            throw new IllegalStateException("Admission counter initialization failed");
-        }
-        Instant now = clock.instant();
-        expireDueTicketsForSellerSku(request.sellerId(), request.skuId(), now);
-        AdmissionResponse.SellerSkuQueueTicket concurrentPrior = findHotByKey(request);
-        if (concurrentPrior != null) return replayHotPrior(concurrentPrior, request);
-        if (limits.maxLiveTicketsPerBuyer() > 0 && queueRepository.countLiveTickets(
-                request.sellerId(), request.skuId(), request.buyerRef()) >= limits.maxLiveTicketsPerBuyer()) {
-            throw new AdmissionException(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED,
-                    "Buyer already holds a live ticket for this Seller-SKU: " + request.skuId());
-        }
-        // 빈 slot이 있어도 먼저 기존 대기자를 승격한다. 새 join이 대기자를 추월하지 않게 한다(ADR-0132).
-        promote(request.sellerId(), request.skuId(), now);
-        short buyerPriority = resolveBuyerPriority(request.sellerId(), request.skuId(), request.buyerRef(), now);
-        long sequence = queueRepository.incrementSequence(request.sellerId(), request.skuId());
-        long active = tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(request.sellerId(), request.skuId());
-        boolean slot = active < policy.getMaxActiveCheckouts();
-        Duration ttl = limits.defaultTicketTtl();
-        Instant expiresAt = now.plus(ttl);
-        if (!slot) {
-            long ahead = queueRepository.countWaitingAhead(
-                    request.sellerId(), request.skuId(), buyerPriority, sequence, now);
-            long position = ahead + 1;
-            long estimate = estimateWaitSeconds(position, policy.getMaxActiveCheckouts(), ttl);
-            if (estimate > ttl.toSeconds()) {
-                // TTL 안에 승격될 수 없는 대기 ticket은 조회·만료 비용만 만든다. ticket을 발급하지 않고 되돌린다.
-                throw new AdmissionException(AdmissionException.Code.QUEUE_FULL,
-                        "Popular SKU queue cannot serve another ticket within the ticket TTL; retry after "
-                                + ttl.toSeconds() + "s", ttl.toSeconds());
+        return Objects.requireNonNull(template.execute(status -> {
+            AdmissionPolicy policy = requireHotPolicy(request.sellerId(), request.skuId());
+            queueRepository.createCounterIfAbsent(request.sellerId(), request.skuId());
+            if (!lockCounter(request.sellerId(), request.skuId())) {
+                throw new IllegalStateException("Admission counter initialization failed");
             }
-        }
-        QueueTicket ticket = tickets.save(new QueueTicket(null, request.sellerId(), request.skuId(),
-                request.buyerRef(), request.idempotencyKey(), sequence, buyerPriority,
-                slot ? TicketStatus.CHECKOUT_ACTIVE : TicketStatus.WAITING,
-                expiresAt, now, slot ? now : null, slot));
-        return toSellerSkuResponse(ticket, policy);
+            Instant now = clock.instant();
+            expireDueTicketsForSellerSku(request.sellerId(), request.skuId(), now);
+            AdmissionResponse.SellerSkuQueueTicket concurrentPrior = findHotByKey(request);
+            if (concurrentPrior != null) return replayHotPrior(concurrentPrior, request);
+            if (limits.maxLiveTicketsPerBuyer() > 0 && queueRepository.countLiveTickets(
+                    request.sellerId(), request.skuId(), request.buyerRef()) >= limits.maxLiveTicketsPerBuyer()) {
+                throw new AdmissionException(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED,
+                        "Buyer already holds a live ticket for this Seller-SKU: " + request.skuId());
+            }
+            // 빈 slot이 있어도 먼저 기존 대기자를 승격한다. 새 join이 대기자를 추월하지 않게 한다(ADR-0132).
+            promote(request.sellerId(), request.skuId(), now);
+            short buyerPriority = resolveBuyerPriority(request.sellerId(), request.skuId(), request.buyerRef(),
+                    now);
+            long sequence = queueRepository.incrementSequence(request.sellerId(), request.skuId());
+            long active = tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(request.sellerId(),
+                    request.skuId());
+            boolean slot = active < policy.getMaxActiveCheckouts();
+            Duration ttl = limits.defaultTicketTtl();
+            Instant expiresAt = now.plus(ttl);
+            if (!slot) {
+                long ahead = queueRepository.countWaitingAhead(
+                        request.sellerId(), request.skuId(), buyerPriority, sequence, now);
+                long position = ahead + 1;
+                long estimate = estimateWaitSeconds(position, policy.getMaxActiveCheckouts(), ttl);
+                if (estimate > ttl.toSeconds()) {
+                    // TTL 안에 승격될 수 없는 대기 ticket은 조회·만료 비용만 만든다. ticket을 발급하지 않고 되돌린다.
+                    throw new AdmissionException(AdmissionException.Code.QUEUE_FULL,
+                            "Popular SKU queue cannot serve another ticket within the ticket TTL; retry after "
+                                    + ttl.toSeconds() + "s", ttl.toSeconds());
+                }
+            }
+            QueueTicket ticket = tickets.save(new QueueTicket(null, request.sellerId(), request.skuId(),
+                    request.buyerRef(), request.idempotencyKey(), sequence, buyerPriority,
+                    slot ? TicketStatus.CHECKOUT_ACTIVE : TicketStatus.WAITING,
+                    expiresAt, now, slot ? now : null, slot));
+            return toSellerSkuResponse(ticket, policy);
+        }));
     }
 
     @Override
