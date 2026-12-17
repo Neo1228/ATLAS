@@ -49,7 +49,8 @@
 | 중복, 역전 이벤트 | `ProductChangeEventConsumerIntegrationTest` | 통합 시험 통과 |
 | read model 유실 복구 | `ProductSearchReindexIntegrationTest` | 통합 시험 통과 |
 | broker pause와 consumer 중지, 재시작 | `ProductChangeEventConsumerFaultIntegrationTest` | 통합 시험 통과, 복구 뒤 유실과 중복 반영 0건 |
-| DB 장애, 프로세스 crash, rebalance | 미실행 | 실제 stack 실행과 GUI 증거 필요 |
+| worker crash와 lease 만료 | `ProductInventoryPoolOutboxCrashIntegrationTest` | 통합 시험 통과, 후속 worker 인수와 중복 완료 0건 |
+| DB 장애, rebalance | 미실행 | 실제 stack 실행과 GUI 증거 필요 |
 | rollback 중 재시작 | 미실행 | 실제 stack 실행 필요 |
 
 ## 증거 상태
