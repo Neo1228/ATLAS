@@ -1,6 +1,6 @@
 # ADR-0179: EDA 전환 전제와 도입 근거 재조사
 
-- 상태: 채택(조사 기록, EDA 메시징 전환 구현 0건)
+- 상태: 대체됨, 현재 결정은 [ADR-0206](ADR-0206-eda-transition-program-and-boundaries.md). 과거 조사 기록은 증거로 유지
 - 날짜: 2026-12-15
 - 관련: [#1299](https://github.com/Neo1228/ATLAS/issues/1299), [ADR-0103](ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md), [ADR-0141](ADR-0141-module-table-ownership.md), [ADR-0160](ADR-0160-capacity-model-and-saga-boundaries.md), [ADR-0163](ADR-0163-service-split-scoring-and-saga-pattern.md), [ADR-0177](ADR-0177-event-outbox-fencing-and-over-split-consolidation.md), [ADR-0178](ADR-0178-module-casing-and-config-cleanup.md), 후속 [ADR-0181](ADR-0181-event-boundary-backlog-inbox-observability.md), [ADR-0188](ADR-0188-eda-polling-ordering-dlq-retry-and-schema-contracts.md)
 - 관련 결정: [D-272](../00-governance/decision-log.md)
