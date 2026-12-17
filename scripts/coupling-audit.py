@@ -24,7 +24,7 @@ ROOT = subprocess.run(['git', 'rev-parse', '--show-toplevel'], capture_output=Tr
                       cwd=os.path.dirname(os.path.abspath(__file__))).stdout.strip()
 # 디렉터리 -> 패키지 루트(com.atlas.<pkg>). inventory-location만 하이픈이 빠진다.
 MODULES = {
-    'account': 'account', 'admission': 'admission', 'ai': 'ai', 'application': 'application',
+    'account': 'account', 'ad': 'ad', 'admission': 'admission', 'ai': 'ai', 'application': 'application',
     'catalog': 'catalog', 'inventory': 'inventory', 'inventory-location': 'inventorylocation',
     'order': 'order', 'payment': 'payment', 'settlement': 'settlement',
 }

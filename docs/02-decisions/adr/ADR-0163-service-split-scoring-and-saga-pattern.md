@@ -1,6 +1,6 @@
 # ADR-0163: 서비스 분리 후보 채점 결과와 saga 패턴 유지
 
-- 상태: Accepted
+- 상태: 대체됨, 현재 결정은 [ADR-0206](ADR-0206-eda-transition-program-and-boundaries.md)
 - 날짜: 2026-12-10
 - 관련 결정: [ADR-0160](ADR-0160-capacity-model-and-saga-boundaries.md), [ADR-0059](ADR-0059-independent-inventory-location-service.md), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md), [ADR-0067](ADR-0067-event-log-kafka-relay.md), [ADR-0075](ADR-0075-keep-payment-in-process.md), [ADR-0098](ADR-0098-paypal-call-bulkhead-opt-in.md)
 - 관련 실험: [EXP-183](../../03-experiments/EXP-183-saga-pattern-and-service-split-study.md)

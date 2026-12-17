@@ -1,8 +1,8 @@
 # 도메인별 처리 순서와 조회 최신성
 
-- 상태: 설계 계약
-- 날짜: 2026-12-16
-- 관련: [ADR-0190](adr/ADR-0190-domain-ordering-freshness-and-terminology.md), [EDA 이벤트 계약 목록](eda-event-contracts.md), [변경 증거 기록 기준](../00-governance/change-evidence-standard.md)
+- 상태: 설계 계약(P0 기준, 동기 API·이벤트 분류 포함)
+- 날짜: 2026-12-17
+- 관련: [ADR-0206](adr/ADR-0206-eda-transition-program-and-boundaries.md), [EDA 전환 배포 경계와 기준선](eda-transition-boundaries.md), [EDA 이벤트 계약 목록](eda-event-contracts.md), [ADR-0190](adr/ADR-0190-domain-ordering-freshness-and-terminology.md), [변경 증거 기록 기준](../00-governance/change-evidence-standard.md)
 
 ## 원칙
 
@@ -10,6 +10,24 @@
 - 순서 키는 commit 순서를 보장하지 않는 `sequence`·`timestamp` 단독 정렬을 쓰지 않는다. transaction 로그는 `(tx_id, event_seq)`와 `pg_snapshot_xmin` 안전 horizon을 쓰고, aggregate 이벤트는 version을 쓴다.
 - 사용자에게 금전·재고·권한·주문 상태를 보여 주거나 그 판단에 쓰는 읽기는 primary DB의 최신 transaction을 본다. 검색·집계 projection·캐시는 명시적인 지연 허용 범위를 가진다.
 - 실패 시 오래된 데이터를 덮어쓰지 않도록 fencing·version·상태 조건을 SQL에 넣는다. 해석 불가 레코드는 partition을 영구 정지시키지 않거나, 정지가 계약인 경로는 ADR에 이유를 남긴다.
+
+## 동기 API와 이벤트 전환 분류 (P0)
+
+| 기능,계약 | 소유 경계 | 동기 유지(primary read/API) | 이벤트,비동기 전환 | 최신성 보장 | 분류 이유 |
+|---|---|---|---|---|---|
+| 상품 목록,상세,가격,판매 가능성 | catalog | 공개 목록,상세와 판매 가능성은 primary | 상품 변경 outbox → 검색 read model | 목록,상세는 최신 primary, 검색은 version-gated | 가격,상태 오노출 방지 |
+| 상품 검색 | catalog | 검색 read model 조회는 허용된 지연 | `ProductChangeResponse` consumer, 검색 cache version key | version-gated upsert, TTL,projection lag 한계 명시 | 검색 fanout은 eventual 허용 |
+| 입장 대기열,checkout slot | admission | join,승격,slot 보유,만료 판정은 primary | campaign,policy 변경은 P3 후보 fanout | ticket,counter row 잠금으로 직렬화 | 대기 공정성,slot 경합은 동기 판정 |
+| 재고 예약,claim,release | inventory,inventory-location | 재고 가용성,예약,claim,release 명령은 owning primary/API | P2 command/result event와 process manager | lease,idempotency key,보상 상태 | overselling,이중 차감 방지 |
+| 주문 생성,취소,환불 요청 | order | 주문,장바구니,checkout,환불 접수 API는 primary | P2 process manager가 payment,inventory,settlement 후속 단계 조정 | idempotency key,상태 조건부 전이,read-after-write | 주문 결과를 사용자에게 즉시 약속 |
+| 결제 준비,승인,capture,void | payment | 결제 상태 조회와 provider 명령은 owning primary/API | P2 payment result event, provider webhook adapter | provider call claim,recovery,동일 request ID | 금액,provider 불명 결과 보호 |
+| 정산 원장,잔액,payout | settlement | 원장,판매자 잔액,payout 명령은 primary | 원장 ENTRY,CHECKSUM event, 조회 projection | xmin-safe cursor,ledgerEntryId 유일 제약,checksum 대사 | 금전 합계,지급 판단 보호 |
+| 광고 입찰,노출,클릭,전환 | ad | 입찰 결정,이벤트 API와 예산 예약은 primary | P3 과금,전환,일별 마감 fanout 후보 | eventId hash 멱등,예산 shard,전환 대조 | 광고 과금,중복 전환 방지 |
+| 계정 인증,세션,알림 요청 | account | 로그인,토큰,세션,알림 요청은 primary | 알림 outbox → Kafka, 감사 event | 토큰 `requested_at`,outbox lease,inbox | 계정 안전,메일 링크 순서 보호 |
+| AI assistant 대화,도구 호출 | ai | 요청,응답과 도구 호출 계약은 동기 API | 장기 작업,관측 fanout은 후속 이벤트 후보 | LLM 호출을 transaction 밖으로 분리 | 외부 provider 지연 격리 |
+
+- 동기 primary read 유지 원칙 대상: `금액,재고,권한,read-after-write`. 이벤트 전환은 외부 공개 projection, 검색, 집계, 비핵심 fanout으로 한정
+- `202 + polling` 후속 처리는 owning boundary가 상태 조회 API와 terminal, retry 계약을 먼저 정의한 뒤 이벤트 소비 연결
 
 ## 도메인 계약표
 
@@ -38,6 +56,9 @@
 - **read replica lag**: 기본 목록·상세·주문 가능 판정은 primary라 노출하지 않는다. 운영자가 replica routing을 명시하면 lag 허용 범위를 별도 측정한다.
 
 ## 검증 상태
+
+- P0 분류와 경계는 [EDA 전환 배포 경계와 기준선](eda-transition-boundaries.md), [EDA 이벤트 계약 목록](eda-event-contracts.md)에 연결
+- P2 설계 이벤트는 구현 전, 기존 경로의 search projection과 정산 projection domain 계약 유지
 
 - `계약 검증`: 카테고리 outbox 단위 테스트, 알림 토큰 순서 단위 테스트, 기존 EDA·상품·알림 계약 테스트
 - `추가 검증`: Docker 기반 통합 테스트는 CI 환경에서 실행하고 결과를 PR에 기록
