@@ -49,6 +49,6 @@
 ## 한계
 
 - 외부 사례 대부분은 다른 조직의 Kafka·DB 규모와 팀 구조다. ATLAS 수치로 이식하지 않고 설계 누락 점검에만 사용했다.
-- DLQ oldest-age alert와 retry-topic은 P1에서 metric poller(`atlas.event.dlq.oldest_age_seconds`, 기본 꺼짐)와 `AtlasEventDlqBacklogOld` 경보를 추가했다. retry-topic은 미구현이다. 운영 DLQ record timestamp는 API 응답과 Prometheus gauge로 확인한다.
+- DLQ oldest-age alert와 retry-topic은 P1에서 metric poller(`atlas.event.dlq.oldest_age_seconds`, 기본 꺼짐)와 `AtlasEventDlqBacklogOld` 경보 추가. retry-topic은 미구현. 운영 DLQ record timestamp는 API 응답과 Prometheus gauge로 확인 가능
 - Kafka rebalance 부하 실험과 consumer group epoch fencing은 미구현·미측정이다.
 - Schema Registry·Avro/Protobuf 전환은 하지 않았다. 현재 계약은 JSON + compile-time contract test + header 검증이다.
