@@ -59,7 +59,7 @@
   - Grafana EDA health dashboard와 relay, DLQ 경보 추가
   - 기존 통합 시험에 새 gauge와 경계 query 검증 추가
 - 검증 결과
-  - 알림·감사: duplicate 3,000, 역순 replay 1,000, consumer 중지·재개, rebalance, broker pause, poison·DLQ replay에서 mismatch 0·중복 0·누락 0. DLQ record 5건과 DLQ oldest age 72초를 실제 Grafana 패널로 확인
+  - 알림, 감사: duplicate 3,000, 역순 replay 1,000, consumer 중지, 재개, rebalance, broker pause, poison, DLQ replay에서 mismatch 0, 중복 0, 누락 0. DLQ record 5건과 DLQ oldest age 72초를 실제 Grafana 패널로 확인
   - 정산 투영: EXP-189 F1~F4 (duplicate 3,000, 역순 7,900, consumer 90초 중지, broker 120초 중지) 판매자 불일치 0·drift 0
   - 상품 검색: EXP-190 H4·H5 (duplicate 500, 역순 12,980, broker 55.6초 중지, indexer 중지) 저장소 불일치 0
   - 예약 이벤트: lease token fencing, publish 실패 cursor 유지, consumer cursor·group 독립성, 상태 전이당 event 1건 계약 시험 통과. 운영 consumer 기본 경로 0건
