@@ -1,0 +1,12 @@
+# P1 shadow 관측 overlay: 알림·감사 경로에서 DLQ 지표를 켜고 EDA health dashboard를 Grafana에 올린다.
+# compose.kafka.yaml + compose.c.yaml 뒤에 함께 적용한다.
+services:
+  application:
+    environment:
+      ATLAS_EVENT_DLQ_METRICS_ENABLED: "true"
+      ATLAS_EVENT_DLQ_METRICS_INTERVAL: PT5S
+      ATLAS_EVENT_DLQ_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+  grafana:
+    volumes: !override
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
