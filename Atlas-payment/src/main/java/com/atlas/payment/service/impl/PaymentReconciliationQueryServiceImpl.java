@@ -1,8 +1,12 @@
 package com.atlas.payment.service.impl;
 
+import com.atlas.payment.dto.response.PaymentReconciliationResponse;
+import com.atlas.payment.model.PaymentRefundResultStatus;
 import com.atlas.payment.repository.PaymentReconciliationRepository;
 import com.atlas.payment.service.PaymentReconciliationQueryService;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -33,5 +37,20 @@ public class PaymentReconciliationQueryServiceImpl implements PaymentReconciliat
     @Transactional(readOnly = true)
     public Set<UUID> existingAttemptIds(Collection<UUID> attemptIds) {
         return repository.existingAttemptIds(attemptIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentReconciliationResponse.RefundResultDelivery> deliveredRefundResultDeliveries() {
+        return repository.deliveredRefundResultOutboxRows().stream()
+                .map(row -> new PaymentReconciliationResponse.RefundResultDelivery(row.refundOperationId(),
+                        row.amountWon(), PaymentRefundResultStatus.valueOf(row.resultStatus())))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> staleRefundResultOutboxIds(Instant createdBefore) {
+        return repository.staleRefundResultOutboxIds(createdBefore);
     }
 }

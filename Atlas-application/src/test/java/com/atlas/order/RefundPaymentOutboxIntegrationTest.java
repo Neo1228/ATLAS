@@ -8,6 +8,7 @@ import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.order.dto.request.OrderRequest;
 import com.atlas.order.dto.response.CheckoutResponse;
+import com.atlas.order.dto.response.OrderRefundReconciliationResponse;
 import com.atlas.order.dto.response.OrderViewResponse;
 
 import com.atlas.order.dto.response.RefundResponse;
@@ -23,6 +24,9 @@ import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.RefundPaymentOutboxService;
 import com.atlas.order.service.RefundPaymentPreparationService;
+import com.atlas.order.service.OrderRefundReconciliationQueryService;
+import com.atlas.payment.service.PaymentReconciliationQueryService;
+import java.util.Set;
 import com.atlas.application.service.PaymentRefundResultEventService;
 import com.atlas.application.service.RefundPaymentEventService;
 import com.atlas.inventory.dto.response.InventoryResponse;
@@ -89,6 +93,8 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
     @Autowired private PaymentRefundResultOutboxService resultOutbox;
     @Autowired private PaymentRefundResultOutboxRepository resultOutboxRepository;
     @Autowired private PaymentRefundResultEventService resultEventService;
+    @Autowired private PaymentReconciliationQueryService paymentReconciliation;
+    @Autowired private OrderRefundReconciliationQueryService orderRefundReconciliation;
     @Autowired private InventoryService inventory;
     @Autowired private JdbcTemplate jdbc;
 
@@ -169,6 +175,10 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
         resultEventService.apply(resultEvent);
         assertThat(journalCount(requested.refundId())).isEqualTo(1);
         assertThat(inventory.find(fixture.sellerId(), fixture.skuId()).available()).isEqualTo(5);
+        assertThat(paymentReconciliation.deliveredRefundResultDeliveries())
+                .anySatisfy(delivery -> assertThat(delivery.refundOperationId()).isEqualTo(operationId));
+        assertThat(orderRefundReconciliation.paymentRefundFactsByOperationIds(Set.of(operationId)))
+                .containsEntry(operationId, new OrderRefundReconciliationResponse.PaymentRefundFact(requested.refundId(), 300, OrderRefundPaymentStatus.COMPLETED));
     }
 
     @Test

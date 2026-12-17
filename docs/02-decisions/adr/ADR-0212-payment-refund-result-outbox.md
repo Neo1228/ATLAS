@@ -43,7 +43,8 @@
 
 - 기존 동기 reconcile 호출자를 한 번에 모두 제거하지 않고 옵트인 경로와 병행
 - `atlas.refund.result-event.async-delivery=true`는 payment outbox write, relay, consumer를 함께 켠 환경에서만 사용
-- 운영자 수동 만료 환불 처리와 shadow 대사는 후속 P2·P4 작업
+- 운영자 수동 만료 환불 처리와 event 전용 cutover는 후속 P2·P4 작업
+- 결과 event shadow 대사는 [ADR-0214](ADR-0214-refund-result-event-shadow-reconciliation.md)
 
 ## 검증
 

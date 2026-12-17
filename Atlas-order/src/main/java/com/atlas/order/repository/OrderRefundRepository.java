@@ -2,6 +2,7 @@ package com.atlas.order.repository;
 
 import com.atlas.order.persistence.projection.ClaimCompensationRow;
 import com.atlas.order.persistence.projection.CompletedPaymentRefund;
+import com.atlas.order.persistence.projection.PaymentRefundFactRow;
 import com.atlas.order.persistence.projection.RefundHeader;
 import com.atlas.order.persistence.projection.RefundPreparationCommand;
 import com.atlas.order.persistence.projection.RefundRecord;
@@ -110,6 +111,21 @@ public class OrderRefundRepository {
                     resultSet.getObject("refund_id", UUID.class));
         }, paymentOperationIds.toArray());
         return refundIds;
+    }
+
+    /** payment 환불 작업 id에 연결된 주문 환불 결제 상태와 금액을 한 번에 읽는다. */
+    public List<PaymentRefundFactRow> findPaymentRefundFactsByOperationIds(Collection<UUID> paymentOperationIds) {
+        if (paymentOperationIds == null || paymentOperationIds.isEmpty()) return List.of();
+        String placeholders = String.join(",", Collections.nCopies(paymentOperationIds.size(), "?"));
+        return jdbc.query("""
+                SELECT payment_refund_operation_id, refund_id, amount_won, payment_refund_status
+                FROM order_refund_request
+                WHERE payment_refund_operation_id IN (%s)
+                """.formatted(placeholders), (resultSet, rowNumber) -> new PaymentRefundFactRow(
+                resultSet.getObject("payment_refund_operation_id", UUID.class),
+                resultSet.getObject("refund_id", UUID.class),
+                resultSet.getLong("amount_won"),
+                resultSet.getString("payment_refund_status")), paymentOperationIds.toArray());
     }
 
     /** payment 환불이 완료된 주문 환불 행을 원장 대사용으로 읽는다. */

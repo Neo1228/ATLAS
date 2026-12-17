@@ -13,4 +13,8 @@ public interface OrderRefundReconciliationQueryService {
 
     /** payment_refund_status가 COMPLETED인 주문 환불 사실. */
     List<OrderRefundReconciliationResponse.CompletedPaymentRefund> completedPaymentRefunds();
+
+    /** payment 환불 작업 id -> 주문 환불 결제 상태와 금액. 연결되지 않은 작업 id는 결과에 없다. */
+    Map<UUID, OrderRefundReconciliationResponse.PaymentRefundFact> paymentRefundFactsByOperationIds(
+            Collection<UUID> paymentOperationIds);
 }

@@ -1,6 +1,9 @@
 package com.atlas.payment.service;
 
+import com.atlas.payment.dto.response.PaymentReconciliationResponse;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -11,4 +14,8 @@ public interface PaymentReconciliationQueryService {
     Set<UUID> capturedAttemptIdsWithOrder();
 
     Set<UUID> existingAttemptIds(Collection<UUID> attemptIds);
+
+    List<PaymentReconciliationResponse.RefundResultDelivery> deliveredRefundResultDeliveries();
+
+    List<UUID> staleRefundResultOutboxIds(Instant createdBefore);
 }

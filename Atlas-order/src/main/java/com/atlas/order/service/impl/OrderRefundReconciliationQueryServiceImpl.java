@@ -1,9 +1,11 @@
 package com.atlas.order.service.impl;
 
 import com.atlas.order.dto.response.OrderRefundReconciliationResponse;
+import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.order.repository.OrderRefundRepository;
 import com.atlas.order.service.OrderRefundReconciliationQueryService;
 import java.util.Collection;
+import java.util.stream.Collectors;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -33,5 +35,15 @@ public class OrderRefundReconciliationQueryServiceImpl implements OrderRefundRec
                         refund.refundId(), refund.sellerId(), refund.amountWon(),
                         refund.paymentRefundOperationId()))
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, OrderRefundReconciliationResponse.PaymentRefundFact> paymentRefundFactsByOperationIds(
+            Collection<UUID> paymentOperationIds) {
+        return refunds.findPaymentRefundFactsByOperationIds(paymentOperationIds).stream()
+                .collect(Collectors.toMap(row -> row.paymentOperationId(),
+                        row -> new OrderRefundReconciliationResponse.PaymentRefundFact(row.refundId(),
+                                row.amountWon(), OrderRefundPaymentStatus.valueOf(row.paymentStatus()))));
     }
 }
