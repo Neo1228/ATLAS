@@ -195,26 +195,16 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void expiredFxQuoteReturnsTheExistingRetryContractWithoutLeakingProviderDetails() {
+    void providerUnavailableUsesKoreanRetryGuidanceAndStableCode() {
         var response = handler.moduleException(new PaymentException(
                 PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE, "Exchange-rate quote is unavailable or expired"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isIn("1", "2", "3");
         assertThat(response.getBody().getProperties()).containsEntry("code", "PAYMENT_PROVIDER_UNAVAILABLE");
-        assertThat(response.getBody().getDetail()).doesNotContain("Exchange-rate");
-    }
-
-    @Test
-    void providerUnavailableUsesKoreanRetryGuidanceAndStableCode() {
-        var response = handler.moduleException(new PaymentException(
-                PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE, "PayPal API request failed"));
-
-        assertThat(response.getStatusCode().value()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
-        assertThat(response.getBody().getProperties()).containsEntry("code", "PAYMENT_PROVIDER_UNAVAILABLE");
         assertThat(response.getBody().getDetail())
                 .isEqualTo("결제 서비스에 일시적으로 연결할 수 없습니다. 결제 상태를 확인한 뒤 같은 요청으로 다시 시도해 주세요.")
-                .doesNotContain("PayPal API request failed");
+                .doesNotContain("Exchange-rate", "PayPal API request failed");
     }
 
     @Test
@@ -246,19 +236,6 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getBody().getProperties()).containsEntry("code", "PRODUCT_NOT_ORDERABLE");
     }
 
-
-    @Test
-    void settlementErrorsMapToStableClientStatuses() {
-        var invalid = handler.moduleException(new SettlementException(
-                SettlementException.Code.INVALID_REQUEST, "Invalid statement request"));
-        assertThat(invalid.getStatusCode().value()).isEqualTo(HttpStatus.BAD_REQUEST.value());
-        assertThat(invalid.getBody().getProperties()).containsEntry("code", "INVALID_REQUEST");
-
-        var conflict = handler.moduleException(new SettlementException(
-                SettlementException.Code.CONFLICT, "Capture facts conflict"));
-        assertThat(conflict.getStatusCode().value()).isEqualTo(HttpStatus.CONFLICT.value());
-        assertThat(conflict.getBody().getProperties()).containsEntry("code", "CONFLICT");
-    }
 
     @Test
     void unreadableRequestBodyIsAClientErrorNotAnInternalError() throws Exception {

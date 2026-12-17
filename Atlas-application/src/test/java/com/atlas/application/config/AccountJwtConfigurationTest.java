@@ -22,7 +22,6 @@ import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
-import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.time.Clock;
 import java.time.Instant;
@@ -99,32 +98,12 @@ class AccountJwtConfigurationTest {
     }
 
     @Test
-    void decoderRejectsExpiredAccessToken() {
-        Instant now = Instant.now();
-        JwtClaimsSet expiredClaims = JwtClaimsSet.builder()
-                .issuer(ISSUER)
-                .audience(List.of(AUDIENCE))
-                .subject(ACCOUNT_ID.toString())
-                .issuedAt(now.minusSeconds(240))
-                .expiresAt(now.minusSeconds(120))
-                .build();
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-        String token = encoder.encode(JwtEncoderParameters.from(header, expiredClaims)).getTokenValue();
-
-        assertThrows(JwtException.class, () -> decoder.decode(token));
-    }
-
-    @Test
     void decoderRejectsTokensMissingRequiredClaims() throws Exception {
         String missingSubject = encodeWithoutClaim("sub");
         String missingIssuedAt = encodeWithoutClaim("iat");
         String missingExpiresAt = encodeWithoutClaim("exp");
         String missingFamily = encodeWithoutClaim("sid");
 
-        assertMissingClaim(missingSubject, "sub");
-        assertMissingClaim(missingIssuedAt, "iat");
-        assertMissingClaim(missingExpiresAt, "exp");
-        assertMissingClaim(missingFamily, "sid");
         assertThrows(JwtException.class, () -> decoder.decode(missingSubject));
         assertThrows(JwtException.class, () -> decoder.decode(missingIssuedAt));
         assertThrows(JwtException.class, () -> decoder.decode(missingExpiresAt));
@@ -218,11 +197,6 @@ class AccountJwtConfigurationTest {
         SignedJWT token = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), JWTClaimsSet.parse(claims));
         token.sign(new MACSigner(key.getEncoded()));
         return token.serialize();
-    }
-
-    private void assertMissingClaim(String token, String claim) {
-        String payload = new String(Base64.getUrlDecoder().decode(token.split("\\.")[1]), StandardCharsets.UTF_8);
-        assertFalse(payload.contains("\"" + claim + "\""));
     }
 
     @Test

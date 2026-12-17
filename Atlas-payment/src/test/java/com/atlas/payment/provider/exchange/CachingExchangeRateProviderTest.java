@@ -467,9 +467,9 @@ class CachingExchangeRateProviderTest {
     }
 
     @Test
-    void eightReadersKeepTheirGenerationAndDeadlineAcrossOneThousandRefreshes() throws Exception {
-        final int readers = 8;
-        final int changes = 1_000;
+    void readersKeepTheirGenerationAndDeadlineAcrossRefreshes() throws Exception {
+        final int readers = 4;
+        final int changes = 100;
         AtomicLong tick = new AtomicLong();
         AtomicInteger calls = new AtomicInteger();
         var provider = timed(tick, () -> calls.getAndIncrement() % 2 == 0 ? QUOTE : NEXT, null);

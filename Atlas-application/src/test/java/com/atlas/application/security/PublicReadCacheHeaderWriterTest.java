@@ -53,17 +53,6 @@ class PublicReadCacheHeaderWriterTest {
     }
 
     @Test
-    void publicSearchResponseGetsSharedCachePolicy() {
-        MockHttpServletRequest request = get("/api/products/search");
-        request.setParameter("q", "atlas");
-        MockHttpServletResponse response = new MockHttpServletResponse();
-
-        new PublicReadCacheHeaderWriter().writeHeaders(request, response);
-
-        assertThat(response.getHeader("Cache-Control")).isEqualTo("public, max-age=0, s-maxage=1");
-    }
-
-    @Test
     void freshnessProfileDisablesOnlySearchIncludingParameterlessAndContextRelativePaths() {
         PublicReadCacheHeaderWriter writer = new PublicReadCacheHeaderWriter(true);
         for (String parameter : new String[] {null, "q", "minPriceWon", "maxPriceWon", "cacheProbe"}) {

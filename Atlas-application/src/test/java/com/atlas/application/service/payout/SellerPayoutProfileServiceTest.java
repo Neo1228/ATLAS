@@ -35,10 +35,6 @@ import java.util.Set;
 import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.NullAndEmptySource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 class SellerPayoutProfileServiceTest {
     private static final Instant NOW = Instant.parse("2026-11-22T00:00:00Z");
@@ -93,7 +89,7 @@ class SellerPayoutProfileServiceTest {
     }
 
     @Test
-    void configureWithDifferentCountryFromExistingProfileSubmitsANewVersion() {
+    void configureWithDifferentCountryOrAccountFromExistingProfileSubmitsANewVersion() {
         properties.setSupportedCountries(Set.of("US", "ca"));
         givenVerifiedAccount();
         SellerPayoutProfile active = profile(State.ACTIVE, 3, accountId, "US");
@@ -110,21 +106,16 @@ class SellerPayoutProfileServiceTest {
         assertThat(response.profileVersion()).isEqualTo(4);
         verify(profiles).recordAction(sellerId, 4, SellerPayoutProfileActionType.PROFILE_SUBMITTED, KEY, configureHash("CA"),
                 accountId.toString(), CONFIRMATION_REASON, NOW);
-    }
 
-    @Test
-    void configureWithDifferentAccountFromExistingProfileSubmitsANewVersion() {
-        givenVerifiedAccount();
         SellerPayoutProfile otherAccount = profile(State.ACTIVE, 2, UUID.randomUUID(), "US");
-        SellerPayoutProfile resubmitted = profile(State.PENDING_REVIEW, 3, accountId, "US");
+        SellerPayoutProfile resubmittedForAccount = profile(State.PENDING_REVIEW, 3, accountId, "US");
         when(profiles.find(sellerId)).thenReturn(Optional.of(otherAccount));
-        when(profiles.submit(sellerId, accountId, "US", NOW)).thenReturn(resubmitted);
-        when(profiles.recordAction(any(), anyInt(), any(), anyString(), anyString(), anyString(), anyString(), any()))
-                .thenReturn(true);
+        when(profiles.submit(sellerId, accountId, "US", NOW)).thenReturn(resubmittedForAccount);
 
-        SettlementHttpResponse.SellerPayoutProfile response = service.configure(accountId, sellerId, KEY, request("US"));
+        SettlementHttpResponse.SellerPayoutProfile accountResponse =
+                service.configure(accountId, sellerId, KEY, request("US"));
 
-        assertThat(response.status()).isEqualTo(State.PENDING_REVIEW);
+        assertThat(accountResponse.status()).isEqualTo(State.PENDING_REVIEW);
         verify(profiles).submit(sellerId, accountId, "US", NOW);
     }
 

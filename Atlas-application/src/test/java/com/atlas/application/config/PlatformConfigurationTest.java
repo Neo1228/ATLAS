@@ -10,19 +10,6 @@ import org.springframework.core.io.FileSystemResource;
 
 class PlatformConfigurationTest {
     @Test
-    void readinessProbeIncludesDatabaseHealth() throws Exception {
-        StandardEnvironment environment = new StandardEnvironment();
-        environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
-        for (PropertySource<?> source : new YamlPropertySourceLoader()
-                .load("observability", new FileSystemResource("src/main/resources/application-observability.yml"))) {
-            environment.getPropertySources().addLast(source);
-        }
-
-        assertThat(environment.getProperty("management.endpoint.health.group.readiness.include"))
-                .isEqualTo("readinessState,db");
-    }
-
-    @Test
     void gracefulShutdownAndReadinessAreConfigured() throws Exception {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);

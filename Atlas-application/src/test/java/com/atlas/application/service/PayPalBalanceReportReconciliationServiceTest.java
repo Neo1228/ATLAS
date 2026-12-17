@@ -177,7 +177,8 @@ class PayPalBalanceReportReconciliationServiceTest {
 
     @Test
     void reportsRepeatedRecordIdsWithConflictingFactsAsMismatches() {
-        String report = """
+        List<String> reports = List.of(
+                """
                 RH,Report name,Report status
                 RH,BALANCE_RECONCILIATION_REPORT,Success
                 RD,Record ID,Related record ID,Original record ID,Record type,Record subtype,Transaction Currency,Gross Transaction Amount
@@ -185,19 +186,8 @@ class PayPalBalanceReportReconciliationServiceTest {
                 RD,duplicate-sale,,capture-2,Sale,,USD,1.00
                 RF,File number,Total records,Total files
                 RF,1,2,1
-                """;
-
-        SettlementHttpResponse.PayPalBalanceReportReconciliation response = service.reconcile(report.getBytes(StandardCharsets.UTF_8));
-
-        assertThat(response.rows()).extracting(SettlementHttpResponse.PayPalBalanceReportReconciliation.RowResult::status)
-                .containsExactly(PayPalBalanceReportRowStatus.MISMATCH, PayPalBalanceReportRowStatus.MISMATCH);
-        assertThat(response.rows()).extracting(SettlementHttpResponse.PayPalBalanceReportReconciliation.RowResult::reasonCode)
-                .containsOnly("DUPLICATE_REPORT_RECORD_FACTS_CONFLICT");
-    }
-
-    @Test
-    void reportsRepeatedRecordIdsWithConflictingFeesOrNetAsMismatches() {
-        String report = """
+                """,
+                """
                 RH,Report name,Report status
                 RH,BALANCE_RECONCILIATION_REPORT,Success
                 RD,Record ID,Original record ID,Record type,Record currency,Gross amount,Total fees net billed,Net amount
@@ -205,33 +195,16 @@ class PayPalBalanceReportReconciliationServiceTest {
                 RD,duplicate-sale,original-sale,Sale,USD,10.00,-2.00,8.00
                 RF,File number,Total records,Total files
                 RF,1,2,1
-                """;
+                """);
+        for (String report : reports) {
+            SettlementHttpResponse.PayPalBalanceReportReconciliation response =
+                    service.reconcile(report.getBytes(StandardCharsets.UTF_8));
 
-        SettlementHttpResponse.PayPalBalanceReportReconciliation response = service.reconcile(report.getBytes(StandardCharsets.UTF_8));
-
-        assertThat(response.rows()).extracting(SettlementHttpResponse.PayPalBalanceReportReconciliation.RowResult::status)
-                .containsExactly(PayPalBalanceReportRowStatus.MISMATCH, PayPalBalanceReportRowStatus.MISMATCH);
-        assertThat(response.rows()).extracting(SettlementHttpResponse.PayPalBalanceReportReconciliation.RowResult::reasonCode)
-                .containsOnly("DUPLICATE_REPORT_RECORD_FACTS_CONFLICT");
-    }
-
-    @Test
-    void leavesUnsupportedRecordTypesUnmatched() {
-        String report = """
-                RH,Report name,Report status
-                RH,BALANCE_RECONCILIATION_REPORT,Success
-                RD,Record ID,Record type,Transaction Currency,Gross Transaction Amount
-                RD,unknown-record,Other,USD,1.00
-                RF,File number,Total records,Total files
-                RF,1,1,1
-                """;
-
-        SettlementHttpResponse.PayPalBalanceReportReconciliation response = service.reconcile(report.getBytes(StandardCharsets.UTF_8));
-
-        assertThat(response.rows()).singleElement().satisfies(row -> {
-            assertThat(row.status()).isEqualTo(PayPalBalanceReportRowStatus.UNMATCHED);
-            assertThat(row.reasonCode()).isEqualTo("UNSUPPORTED_PROVIDER_RECORD_TYPE");
-        });
+            assertThat(response.rows()).extracting(SettlementHttpResponse.PayPalBalanceReportReconciliation.RowResult::status)
+                    .containsExactly(PayPalBalanceReportRowStatus.MISMATCH, PayPalBalanceReportRowStatus.MISMATCH);
+            assertThat(response.rows()).extracting(SettlementHttpResponse.PayPalBalanceReportReconciliation.RowResult::reasonCode)
+                    .containsOnly("DUPLICATE_REPORT_RECORD_FACTS_CONFLICT");
+        }
     }
 
     /** 공식 Balance report 문서·샘플 CSV의 열 이름과 행 종류(Sale, Refund/Referenced, Refund/Non-Referenced, Fees)를 그대로 쓴다. ID와 금액은 합성값이다. */

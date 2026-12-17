@@ -62,17 +62,9 @@ class PayPalRestClientFailureTest {
     }
 
     @Test
-    void orderLookupFailureIsProviderUnavailable() {
+    void everyProviderCallWrapsConnectionFailureAsUnavailable() {
         assertUnavailable(() -> client.getOrder("ORDER-1"));
-    }
-
-    @Test
-    void authorizationVoidFailureIsProviderUnavailable() {
         assertUnavailable(() -> client.voidAuthorization("AUTH-1", "void-request-1"));
-    }
-
-    @Test
-    void writeAndRefundCallsAreProviderUnavailable() {
         assertUnavailable(() -> client.authorizeOrder("ORDER-1", "authorize-request-1"));
         assertUnavailable(() -> client.captureAuthorization("AUTH-1", new BigDecimal("1.00"), "USD",
                 "capture-request-1"));

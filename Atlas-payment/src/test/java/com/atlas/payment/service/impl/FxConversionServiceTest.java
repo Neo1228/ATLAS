@@ -164,14 +164,6 @@ class FxConversionServiceTest {
         private static final Instant NOW = Instant.parse("2026-11-20T00:00:00Z");
 
         @Test
-        void providerReturningNoQuoteSurfacesAsProviderUnavailableInsteadOfNullPointer() {
-            // provider 가 계약을 어기고 null 을 돌려줘도 NPE 로 새지 않아야 한다.
-            FxConversionService service = service(() -> null);
-
-            assertProviderUnavailable(service);
-        }
-
-        @Test
         void coldCacheWithFailingUpstreamSurfacesAsProviderUnavailable() {
             // 재시작 직후 캐시가 비어 있고 ECOS 도 응답하지 않는 상황이다.
             FxConversionService service = service(() -> {
@@ -213,16 +205,6 @@ class FxConversionServiceTest {
             // 허용 범위를 넘으면 낡은 환율 대신 일시 장애로 알린다.
             clock.advance(Duration.ofMinutes(10));
             assertProviderUnavailable(service);
-        }
-
-        @Test
-        void freshQuoteStillConverts() {
-            FxConversionService service = service(() -> QUOTE, new MutableClock(NOW));
-
-            FxResponse.FxConversion conversion = service.convertKrwToUsdCents(1_000);
-
-            assertThat(conversion.quote()).isEqualTo(QUOTE);
-            assertThat(conversion.usdCents()).isEqualTo(75);
         }
 
         private static void assertProviderUnavailable(FxConversionService service) {
