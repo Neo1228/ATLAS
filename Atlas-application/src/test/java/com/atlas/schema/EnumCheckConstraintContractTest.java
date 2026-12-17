@@ -115,6 +115,8 @@ class EnumCheckConstraintContractTest {
             Map.entry("purchase_order.order_source", OrderSource.class),
             Map.entry("order_payment_process.outcome", PaymentProcessOutcome.class),
             Map.entry("order_payment_process.status", PaymentProcessStatus.class),
+            Map.entry("checkout_payment_process.outcome", PaymentProcessOutcome.class),
+            Map.entry("checkout_payment_process.status", PaymentProcessStatus.class),
             Map.entry("order_fulfillment.status", FulfillmentStatus.class),
             Map.entry("order_shipment.status", OrderShipmentStatus.class),
             Map.entry("order_return.return_status", OrderReturnStatus.class),

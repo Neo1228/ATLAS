@@ -312,6 +312,15 @@ atlas:
     expiry-poll-interval: PT1S
     expiry-sweep-batch-size: ${ATLAS_ORDERS_EXPIRY_SWEEP_BATCH_SIZE:100}
     expiry-sweep-time-budget: ${ATLAS_ORDERS_EXPIRY_SWEEP_TIME_BUDGET:PT2S}
+  checkout:
+    payment-process:
+      # P2 rollout switch. true면 로컬 checkout 결제 결과 적용을 도메인별 local transaction 단계로 나눈다.
+      enabled: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_ENABLED:true}
+      lease-duration: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_LEASE_DURATION:PT30S}
+      max-attempts: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_MAX_ATTEMPTS:8}
+      retry-base: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_RETRY_BASE:PT1S}
+      poll-interval: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_POLL_INTERVAL:PT1S}
+      batch-size: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_BATCH_SIZE:50}
   order:
     payment-process:
       # P2 rollout switch. true면 결제 결과 적용을 도메인별 local transaction 단계로 나눈다.
