@@ -22,6 +22,7 @@ app inventory inventory_location
 app inventory inventory_pool
 app inventory inventory_transfer
 app order buyer_checkout
+app order checkout_payment_process
 app order order_*
 app order purchase_order
 app order product_review
