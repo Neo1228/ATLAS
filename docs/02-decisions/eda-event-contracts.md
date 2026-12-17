@@ -31,7 +31,7 @@
 | settlement.capture-requested | 설계(P2) | `atlas.settlement.commands` | order process manager → settlement | orderId | `orderId:settlementCaptureId` | v1 초안 | orderId partition, idempotency key, captureId 중복 흡수 | DLQ 14일, 수동 replay | P2 `SettlementCaptureCommandContractTest` 추가 예정; orderId,captureId,amount,currency,sellerAllocations |
 | settlement.capture-result | 설계(P2) | `atlas.settlement.events` | settlement → order process manager | orderId | `orderId:captureId:journalId` | v1 초안 | orderId partition, journalId 중복 흡수 | DLQ 14일, 수동 replay | P2 `SettlementCaptureResultContractTest` 추가 예정; orderId,captureId,status,journalId,amount |
 | refund.requested | 구현,옵트인 | `atlas.refund.events` | 주문 환불 outbox relay → `RefundPaymentEventConsumer` | refundId | `refundId:paymentOperationId` | v1 | refundId key, payment idempotency key와 inbox 중복 제거, provider claim fencing | DLQ 14일, 원본 partition·key 보존, 수동 replay | `RefundPaymentOutboxIntegrationTest`; refundId,paymentOperationId,orderId,checkoutId,amountWon,paymentIdempotencyKey |
-| refund.result | 설계(P2) | `atlas.payment.events` | payment → order process manager | refundOperationId | `refundOperationId:aggregateVersion` | v1 초안 | aggregate version gated; `UNKNOWN` 성공과 실패 추정 금지 | DLQ 14일, 수동 replay | P2 `RefundResultEventContractTest` 추가 예정; refundOperationId,status,providerRefundId,amount,currency |
+| refund.result | 구현,옵트인 | `atlas.payment.events` | payment 환불 결과 outbox relay → `PaymentRefundResultEventConsumer` | refundOperationId | `refundOperationId:aggregateVersion` | v1 | aggregate version 1 고정, terminal 결과만 발행, `UNKNOWN` 성공과 실패 추정 금지, inbox 중복 제거 | DLQ 14일, 원본 partition·key 보존, 수동 replay | `RefundPaymentOutboxIntegrationTest`; refundOperationId,attemptId,status,providerRefundId,amountWon,currency,aggregateVersion |
 
 ## 검증과 한계
 
@@ -40,6 +40,7 @@
 - DLQ 보존,replay 계약: `EventDeadLetterOperatorServiceTest`, `EventDeadLetterOperatorSecurityTest`
 - 재분배,중복,중단 시 정합성은 각 소비자의 멱등 키와 integration 시험으로 확인한다. Kafka broker 재분배 부하 실험은 아직 별도 회차로 측정하지 않았다.
 - `설계(P2)` 이벤트는 P0 계약 초안, 구현 전 producer와 consumer 계약 시험, schema payload, topic, partition, retention 설정 추가와 이 표 갱신 대상
-- `refund.requested` 구현은 [ADR-0211](adr/ADR-0211-refund-payment-outbox.md)의 outbox, relay, consumer 옵트인 경로이며, 환불 결과의 별도 `refund.result` 발행은 후속 작업
+- `refund.requested` 구현은 [ADR-0211](adr/ADR-0211-refund-payment-outbox.md)의 outbox, relay, consumer 옵트인 경로이며, 환불 결과 `refund.result`는 [ADR-0212](adr/ADR-0212-payment-refund-result-outbox.md)의 payment outbox와 relay, consumer 옵트인 경로로 전달
 - 초기 계약 초안의 `atlas.refund.commands` topic, `RefundCommandContractTest`, `refundOperationId:idempotencyKey` 대신 `atlas.refund.events`, `RefundPaymentOutboxIntegrationTest`, `refundId:paymentOperationId`를 사용
+- 초기 계약 초안의 `RefundResultEventContractTest` 대신 `RefundPaymentOutboxIntegrationTest`로 환불 결과 event 계약을 검증
 - 외부 소비자 또는 다른 언어 producer 등장 시 schema registry 도입과 DLQ, retention 정책 ADR 재검토

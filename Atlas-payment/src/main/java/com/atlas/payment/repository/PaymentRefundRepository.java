@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
@@ -36,9 +37,12 @@ public class PaymentRefundRepository {
                             : resultSet.getTimestamp("provider_call_claim_until").toInstant());
 
     private final JdbcTemplate jdbc;
+    private final boolean resultOutboxEnabled;
 
-    public PaymentRefundRepository(JdbcTemplate jdbc) {
+    public PaymentRefundRepository(JdbcTemplate jdbc,
+            @Value("${atlas.payment.outbox.enabled:false}") boolean resultOutboxEnabled) {
         this.jdbc = jdbc;
+        this.resultOutboxEnabled = resultOutboxEnabled;
     }
 
     public void lockAttempt(UUID attemptId) {
@@ -121,6 +125,18 @@ public class PaymentRefundRepository {
                 WHERE refund_operation_id = ? AND refund_state NOT IN ('COMPLETED', 'FAILED')
                 """, state.name(), providerRefundId, providerStatus, Timestamp.from(updatedAt), refundOperationId);
         if (updated != 1) throw new IllegalStateException("Refund operation disappeared during update");
+        if (resultOutboxEnabled && (state == PaymentRefundState.COMPLETED || state == PaymentRefundState.FAILED)) {
+            String recordedProviderRefundId = providerRefundId != null ? providerRefundId : current.providerRefundId();
+            jdbc.update("""
+                    INSERT INTO payment_refund_result_outbox(
+                        refund_operation_id, attempt_id, result_status, provider_refund_id, amount_won, currency,
+                        aggregate_version, status, next_attempt_at, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 1, 'PENDING', ?, ?, ?)
+                    ON CONFLICT (refund_operation_id) DO NOTHING
+                    """, refundOperationId, current.attemptId(), state.name(), recordedProviderRefundId,
+                    current.amountWon(), current.currency(), Timestamp.from(updatedAt), Timestamp.from(updatedAt),
+                    Timestamp.from(updatedAt));
+        }
     }
 
     /**

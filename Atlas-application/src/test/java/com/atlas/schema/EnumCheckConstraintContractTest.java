@@ -48,6 +48,8 @@ import com.atlas.order.model.SubscriptionInvoiceStatus;
 import com.atlas.order.model.SubscriptionPlanStatus;
 import com.atlas.order.model.SubscriptionStatus;
 import com.atlas.payment.model.ProviderAdjustmentStatus;
+import com.atlas.payment.model.PaymentRefundResultOutboxStatus;
+import com.atlas.payment.model.PaymentRefundResultStatus;
 import com.atlas.payment.model.PaymentRefundState;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.model.WebhookRequeueOutcome;
@@ -121,6 +123,8 @@ class EnumCheckConstraintContractTest {
             Map.entry("refund_payment_process.outcome", OrderRefundPaymentStatus.class),
             Map.entry("refund_payment_process.status", PaymentProcessStatus.class),
             Map.entry("refund_payment_outbox.status", RefundPaymentOutboxStatus.class),
+            Map.entry("payment_refund_result_outbox.result_status", PaymentRefundResultStatus.class),
+            Map.entry("payment_refund_result_outbox.status", PaymentRefundResultOutboxStatus.class),
             Map.entry("order_fulfillment.status", FulfillmentStatus.class),
             Map.entry("order_shipment.status", OrderShipmentStatus.class),
             Map.entry("order_return.return_status", OrderReturnStatus.class),
@@ -190,7 +194,9 @@ class EnumCheckConstraintContractTest {
             // BuyerCheckoutState 의 부분집합(EXPIRED 하나)이고 Java 는 이미 BuyerCheckoutState 로 읽는다.
             "buyer_checkout.cancellation_target",
             "ad_conversion_adjustment.adjustment_type",
-            "ad_conversion_adjustment.reason");
+            "ad_conversion_adjustment.reason",
+            // 환불 결과 계약은 원화 고정이라 값 집합이 아니라 단일 통화 제약이다.
+            "payment_refund_result_outbox.currency");
 
     @BeforeAll
     static void migrate() {
