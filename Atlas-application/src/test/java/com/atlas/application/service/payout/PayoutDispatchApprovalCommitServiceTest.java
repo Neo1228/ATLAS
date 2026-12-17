@@ -133,24 +133,15 @@ class PayoutDispatchApprovalCommitServiceTest {
 
 
     @Test
-    void approveRejectsPlanWhoseAmountDiffersFromThePayoutAmount() {
+    void approveRejectsExpectedFactsThatChangedSinceThePlanWasPrepared() {
         PayoutDispatchPlan plan = plan();
         when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.REQUESTED, AMOUNT_WON + 1, sellerId));
-
         assertThatThrownBy(() -> service.approve(payoutId, plan, recipient(3, EMAIL), KEY, ACTOR, REASON))
                 .isInstanceOfSatisfying(SettlementException.class,
                         e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
 
-        verify(profiles, never()).requireActiveRecipient(any());
-        verify(payouts, never()).approve(any());
-        verify(dispatches, never()).enqueue(any());
-    }
-
-    @Test
-    void approveRejectsExpectedRecipientBelongingToAnotherSeller() {
-        PayoutDispatchPlan plan = plan();
-        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.REQUESTED, AMOUNT_WON, UUID.randomUUID()));
-
+        when(payouts.find(payoutId)).thenReturn(
+                payout(SettlementPayoutState.REQUESTED, AMOUNT_WON, UUID.randomUUID()));
         assertThatThrownBy(() -> service.approve(payoutId, plan, recipient(3, EMAIL), KEY, ACTOR, REASON))
                 .isInstanceOfSatisfying(SettlementException.class,
                         e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
