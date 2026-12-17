@@ -159,6 +159,51 @@ class PayPalWebhookServiceTest {
     }
 
     @Test
+    void providerAdjustmentWebhookApplicationRunsAfterPaymentTransactionAndOwnerLockRelease() {
+        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+        PaymentService payments = mock(PaymentService.class);
+        OrderRefundService refunds = mock(OrderRefundService.class);
+        PaymentWebhookEventResponse event = new PaymentWebhookEventResponse("event-adjustment",
+                "PAYMENT.CAPTURE.REVERSED", "reversal-1", "COMPLETED", null, "capture-1", null, null);
+        UUID adjustmentId = UUID.randomUUID();
+        AtomicBoolean ownerLockHeld = new AtomicBoolean();
+        AtomicBoolean transactionActive = new AtomicBoolean();
+        when(payments.verifyPayPalWebhook(any(), eq("{}"))).thenReturn(event);
+        doAnswer(invocation -> {
+            ownerLockHeld.set(true);
+            try {
+                return invocation.<Supplier<?>>getArgument(1).get();
+            } finally {
+                ownerLockHeld.set(false);
+            }
+        }).when(payments).withPayPalWebhookOwnerLock(eq(event), any());
+        when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenAnswer(invocation -> {
+            transactionActive.set(true);
+            return new SimpleTransactionStatus();
+        });
+        doAnswer(invocation -> {
+            transactionActive.set(false);
+            return null;
+        }).when(transactionManager).commit(any());
+        when(payments.processVerifiedPayPalWebhook(event)).thenAnswer(invocation -> {
+            assertThat(transactionActive).isTrue();
+            return PaymentWebhookResponse.providerAdjustment(adjustmentId);
+        });
+        doAnswer(invocation -> {
+            assertThat(ownerLockHeld).isFalse();
+            assertThat(transactionActive).isFalse();
+            return null;
+        }).when(refunds).applyProviderAdjustment(adjustmentId);
+
+        PayPalWebhookService webhookService = new PayPalWebhookService(transactionManager, payments, mock(OrderService.class),
+                mock(CheckoutPaymentService.class), refunds, mock(PayPalWebhookRetryService.class));
+        webhookService.handle(signature(), "{}");
+
+        verify(refunds).applyProviderAdjustment(adjustmentId);
+        verify(transactionManager).commit(any());
+    }
+
+    @Test
     void checkoutCaptureRedeliveryRetriesReconciliationAfterFailure() {
         UUID checkoutId = UUID.randomUUID();
         UUID attemptId = UUID.randomUUID();

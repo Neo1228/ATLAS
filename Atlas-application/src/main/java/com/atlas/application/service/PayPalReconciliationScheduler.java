@@ -195,22 +195,19 @@ public class PayPalReconciliationScheduler {
                 text(snapshot.sellerTransactionAmount()), snapshot.sellerTransactionCurrency(),
                 text(snapshot.disputeAmount()), snapshot.disputeCurrency(), snapshot.outcomeCode(),
                 text(snapshot.amountRefunded()), snapshot.refundedCurrency());
-        transactionTemplate.executeWithoutResult(status -> {
-            PullResult result = pullPayments.applyDispute(snapshot, factsHash);
-            if (!result.duplicate() && result.providerAdjustmentId() != null) {
-                orderRefunds.applyProviderAdjustment(result.providerAdjustmentId());
-            }
-        });
+        PullResult result = transactionTemplate.execute(status -> pullPayments.applyDispute(snapshot, factsHash));
+        if (result != null && !result.duplicate() && result.providerAdjustmentId() != null) {
+            orderRefunds.applyProviderAdjustment(result.providerAdjustmentId());
+        }
     }
 
     private void applyRefund(UUID operationId, PayPalRefundSnapshot snapshot) {
         String factsHash = factsHash(snapshot.refundId(), snapshot.status(), text(snapshot.amount()), snapshot.currency());
-        transactionTemplate.executeWithoutResult(status -> {
-            PullResult result = pullPayments.applyRefund(operationId, snapshot, factsHash);
-            if (!result.duplicate() && result.refundOperationId() != null) {
-                orderRefunds.reconcilePayPalRefund(result.refundOperationId());
-            }
-        });
+        PullResult result = transactionTemplate.execute(status ->
+                pullPayments.applyRefund(operationId, snapshot, factsHash));
+        if (result != null && !result.duplicate() && result.refundOperationId() != null) {
+            orderRefunds.reconcilePayPalRefund(result.refundOperationId());
+        }
     }
 
     private void renew(String job, UUID token) {

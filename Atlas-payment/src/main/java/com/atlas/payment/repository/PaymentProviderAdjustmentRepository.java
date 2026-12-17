@@ -69,6 +69,16 @@ public class PaymentProviderAdjustmentRepository {
                         resultSet.getTimestamp("updated_at").toInstant()), ownerId);
     }
 
+    /** 주문·정산 반영이 아직 끝나지 않은 provider 조정 id를 오래된 순으로 조회한다. */
+    public List<UUID> findPostingIds(int limit) {
+        return jdbc.query("""
+                SELECT adjustment_id FROM payment_provider_adjustment
+                WHERE status = 'POSTING'
+                ORDER BY updated_at, adjustment_id
+                LIMIT ?
+                """, (resultSet, rowNumber) -> resultSet.getObject("adjustment_id", UUID.class), limit);
+    }
+
     public Optional<ProviderAdjustment> findById(UUID adjustmentId) {
         return jdbc.query("SELECT * FROM payment_provider_adjustment WHERE adjustment_id = ?",
                 ROW_MAPPER, adjustmentId).stream().findFirst();

@@ -82,6 +82,10 @@ final class ProviderAdjustmentRecorder {
     }
 
     /** 환불 사건 외에 이 클래스가 맡는 사건 종류. 해당 없으면 null. */
+    List<UUID> findPostingIds(int limit) {
+        return adjustments.findPostingIds(limit);
+    }
+
     static ProviderAdjustmentKind kindOf(String eventType) {
         return switch (eventType) {
             case "PAYMENT.CAPTURE.REVERSED" -> ProviderAdjustmentKind.REVERSAL;

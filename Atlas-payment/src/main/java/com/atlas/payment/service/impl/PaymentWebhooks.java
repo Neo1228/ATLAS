@@ -203,6 +203,10 @@ public final class PaymentWebhooks {
         return adjustments.findPostedLosses(orderId, checkoutId);
     }
 
+    List<UUID> findPostingProviderAdjustmentIds(int limit) {
+        return adjustments.findPostingIds(limit);
+    }
+
     PaymentProviderAdjustmentResponse findProviderAdjustment(UUID adjustmentId) {
         if (adjustmentId == null) throw invalidRequest("Provider adjustment id is required");
         return adjustments.find(adjustmentId);
