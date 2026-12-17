@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -44,15 +45,17 @@ public class InventoryServiceImpl implements InventoryService {
     private final LocationRepository locations;
     private final InventoryReadRepository inventoryReads;
     private final TransactionTemplate transactions;
+    private final Clock clock;
 
     @Autowired
     public InventoryServiceImpl(InventoryPoolRepository pools, ReservationRepository reservations,
             StockRepository stock, LocationRepository locations, InventoryReadRepository inventoryReads,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager, Clock clock) {
         this.pools=Objects.requireNonNull(pools); this.reservations=Objects.requireNonNull(reservations);
         this.stock=Objects.requireNonNull(stock); this.locations=Objects.requireNonNull(locations);
         this.inventoryReads=Objects.requireNonNull(inventoryReads);
         this.transactions=new TransactionTemplate(Objects.requireNonNull(transactionManager));
+        this.clock=Objects.requireNonNull(clock);
     }
 
     @Override public void createInventoryPool(InventoryRequest.CreateInventoryPool request) {
@@ -299,12 +302,23 @@ public class InventoryServiceImpl implements InventoryService {
     }
     @Override
     public void restoreClaimed(UUID orderId, UUID sellerId, String skuId, int quantity) {
+        restoreClaimed(orderId, sellerId, skuId, quantity, null);
+    }
+
+    @Override
+    public void restoreClaimed(UUID orderId, UUID sellerId, String skuId, int quantity, String idempotencyKey) {
         validOrder(orderId);
         validSku(sellerId, skuId);
         if (quantity < 1) {
             throw invalid("quantity must be positive");
         }
+        if (idempotencyKey != null && (idempotencyKey.isBlank() || idempotencyKey.length() > 255)) {
+            throw invalid("restoration idempotency key must be 1 to 255 characters");
+        }
         transactions.executeWithoutResult(status -> {
+            if (idempotencyKey != null && !stock.claimRestoreEffect(idempotencyKey, clock.instant())) {
+                return;
+            }
             stock.lockOrder(orderId);
             Reservation reservation = reservations.findLockedByOrderId(orderId).stream()
                     .filter(row -> row.getSellerId().equals(sellerId) && row.getSkuId().equals(skuId))

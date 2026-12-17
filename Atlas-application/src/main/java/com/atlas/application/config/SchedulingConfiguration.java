@@ -73,6 +73,16 @@ public class SchedulingConfiguration {
         return scheduler;
     }
 
+    /** 환불 process 복구는 결제·주문 worker와 분리한다. */
+    @Bean(name = "refundPaymentProcessTaskScheduler")
+    ThreadPoolTaskScheduler refundPaymentProcessTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("atlas-refund-payment-process-");
+        waitForInFlightTasks(scheduler);
+        return scheduler;
+    }
+
     /** 구독청구는 결제 복구와 다른 업무다. 같은 1-thread pool을 공유하면 한쪽 장애가 다른 쪽을 막는다. */
     @Bean(name = "subscriptionBillingTaskScheduler")
     ThreadPoolTaskScheduler subscriptionBillingTaskScheduler() {

@@ -1,5 +1,7 @@
 package com.atlas.inventory.repository;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -16,4 +18,10 @@ public class StockRepository {
     public int claim(UUID seller,String sku,UUID loc,int q){return jdbc.update("UPDATE inventory_pool SET reserved=reserved-?,claimed=claimed+? WHERE seller_id=? AND sku_id=? AND location_id=? AND reserved>=?",q,q,seller,sku,loc,q);}
     public int release(UUID seller,String sku,UUID loc,int q){return jdbc.update("UPDATE inventory_pool SET available=available+?,reserved=reserved-? WHERE seller_id=? AND sku_id=? AND location_id=? AND reserved>=?",q,q,seller,sku,loc,q);}
     public int restoreClaimed(UUID seller,String sku,UUID loc,int q){return jdbc.update("UPDATE inventory_pool SET available=available+?,claimed=claimed-? WHERE seller_id=? AND sku_id=? AND location_id=? AND claimed>=?",q,q,seller,sku,loc,q);}
+    public boolean claimRestoreEffect(String effectKey, Instant now) {
+        return jdbc.update("""
+                INSERT INTO inventory_restoration_effect(effect_key, created_at) VALUES (?, ?)
+                ON CONFLICT (effect_key) DO NOTHING
+                """, effectKey, Timestamp.from(now)) == 1;
+    }
 }

@@ -318,8 +318,13 @@ public class OrderRefundRepository {
                 """, refundId, orderItemId, quantity, fulfillmentLocationId);
     }
 
-    public void upsertSummary(UUID orderId, UUID sellerId, long recordedAmountWon,
-                              OrderRefundStatus status, Instant updatedAt) {
+    /** 완료로 기록된 환불 요청의 합계를 다시 계산해 절대값으로 저장한다. 같은 상태 재적용에도 합계가 늘지 않는다. */
+    public void refreshSummary(UUID orderId, UUID sellerId, OrderRefundStatus status, Instant updatedAt) {
+        Long recordedAmountWon = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(amount_won), 0)
+                FROM order_refund_request
+                WHERE order_id = ? AND payment_refund_status IN ('NOT_APPLICABLE', 'COMPLETED')
+                """, Long.class, orderId);
         jdbc.update("""
                 INSERT INTO order_refund_summary (order_id, seller_id, recorded_amount_won, refund_status, updated_at)
                 VALUES (?, ?, ?, ?, ?)
@@ -327,7 +332,8 @@ public class OrderRefundRepository {
                 recorded_amount_won = EXCLUDED.recorded_amount_won,
                 refund_status = EXCLUDED.refund_status,
                 updated_at = EXCLUDED.updated_at
-                """, orderId, sellerId, recordedAmountWon, status.name(), Timestamp.from(updatedAt));
+                """, orderId, sellerId, recordedAmountWon == null ? 0L : recordedAmountWon, status.name(),
+                Timestamp.from(updatedAt));
     }
 
     /**

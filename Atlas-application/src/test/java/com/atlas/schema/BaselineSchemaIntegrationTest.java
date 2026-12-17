@@ -136,7 +136,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(columnExists(jdbc, "purchase_order", "fulfillment_location_id")).isTrue();
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'",
-                Integer.class, schema)).isEqualTo(113); // 기준 107개, V73에서 3개, V75에서 1개, V76에서 1개, V77에서 1개 추가
+                Integer.class, schema)).isEqualTo(115); // 기준 107개, V73 3개, V75 1개, V76 1개, V77 1개, V78 1개, V79 1개 추가
     }
 
     @Test
