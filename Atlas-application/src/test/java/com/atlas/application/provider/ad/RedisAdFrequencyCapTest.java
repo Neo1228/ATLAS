@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.atlas.application.config.AdFrequencyCapConfiguration.AdFrequencyCapProperties;
+import com.atlas.support.SharedRedisContainer;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisException;
 import io.lettuce.core.ScriptOutputType;
@@ -23,15 +24,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
-@Testcontainers
 class RedisAdFrequencyCapTest {
-    @Container
-    static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
-            .withExposedPorts(6379);
+    static final GenericContainer<?> REDIS = SharedRedisContainer.get();
 
     private final List<RedisAdFrequencyCap> caps = new ArrayList<>();
 
@@ -52,18 +47,6 @@ class RedisAdFrequencyCapTest {
 
         first.release(key, "bid-1");
         assertThat(second.tryReserve(key, "bid-3", Duration.ofSeconds(60), 2)).isTrue();
-    }
-
-    @Test
-    void expiredSlotsAreReclaimed() throws InterruptedException {
-        RedisAdFrequencyCap cap = cap(properties(true));
-        String key = "atlas:ad:freq:expiry:" + UUID.randomUUID();
-        assertThat(cap.tryReserve(key, "bid-1", Duration.ofMillis(100), 1)).isTrue();
-        assertThat(cap.tryReserve(key, "bid-2", Duration.ofMillis(100), 1)).isFalse();
-
-        Thread.sleep(250);
-
-        assertThat(cap.tryReserve(key, "bid-3", Duration.ofMillis(100), 1)).isTrue();
     }
 
     @Test

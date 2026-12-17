@@ -1685,7 +1685,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 - 1단계 단일 모놀리스 기준선
   - 근거: [ADR-0058](02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md), `CartCheckoutService`/`CheckoutPaymentService`/`OrderFulfillmentService`
   - 테스트 6종
-    - `LocationRoutedCheckoutIntegrationTest` 5, `InventoryConcurrencyIntegrationTest` 3, `OrderShipmentIntegrationTest` 5
+    - `LocationRoutedCheckoutIntegrationTest` 5, `InventoryStockIntegrationTest` 3, `OrderShipmentIntegrationTest` 5
     - `OrderRefundLifecycleIntegrationTest` 24, `BuyerFlowIntegrationTest` 50, `PaymentWorkflowCrashWindowIntegrationTest` 3
   - 측정값과 조건: 6개 클래스 실행 90건 통과, 성능 수치 `설계상 제외`(기능 통합 검증 범위)
     - ADR-0058은 2026-11-20 병합 전 83건 통과와 정적 `@Test` 집계 96개를 적었고, 90건과의 차이는 확인하지 못

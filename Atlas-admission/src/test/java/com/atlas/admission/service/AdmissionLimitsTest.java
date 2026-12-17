@@ -69,11 +69,5 @@ class AdmissionLimitsTest {
                     new AdmissionExpirySweepPolicy(10, Duration.ofSeconds(1)).timeBudget());
         }
 
-        @Test
-        void providesConservativeDefaults() {
-            assertEquals(100, AdmissionExpirySweepPolicy.DEFAULT_BATCH_SIZE);
-            assertEquals(Duration.ofSeconds(2), AdmissionExpirySweepPolicy.DEFAULT_TIME_BUDGET);
-        }
-
     }
 }

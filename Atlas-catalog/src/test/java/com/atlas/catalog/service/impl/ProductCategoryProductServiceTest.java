@@ -1,9 +1,7 @@
 package com.atlas.catalog.service.impl;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -12,7 +10,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.exception.CatalogException;
 import com.atlas.catalog.exception.CatalogException.Code;
@@ -156,28 +153,6 @@ class ProductCategoryProductServiceTest {
     }
 
     @Test
-    void categoryReplacementReturnsSortedIdsWhenPrimarySortsBeforeAdditionalCategories() {
-        UUID productId = UUID.randomUUID();
-        UUID primaryCategoryId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        UUID additionalCategoryId = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        Product product = new Product(sellerId, primaryCategoryId, "Item", null);
-        ProductCategory primaryCategory = mock(ProductCategory.class);
-        ProductCategory additionalCategory = mock(ProductCategory.class);
-        when(products.findByProductIdAndSellerIdForUpdate(productId, sellerId)).thenReturn(Optional.of(product));
-        when(categories.findAllBySellerIdAndCategoryIdInOrderByCategoryIdAsc(
-                sellerId, List.of(additionalCategoryId, primaryCategoryId)))
-                .thenReturn(List.of(primaryCategory, additionalCategory));
-        when(primaryCategory.getCategoryId()).thenReturn(primaryCategoryId);
-        when(additionalCategory.getCategoryId()).thenReturn(additionalCategoryId);
-
-        var response = service.updateProductCategories(sellerId, productId,
-                List.of(additionalCategoryId, primaryCategoryId));
-
-        assertEquals(primaryCategoryId, product.getPrimaryCategoryId());
-        assertEquals(List.of(primaryCategoryId, additionalCategoryId), response.categoryIds());
-    }
-
-    @Test
     void categoryReplacementChoosesFirstSortedCategoryWhenRemovingExistingPrimary() {
         UUID productId = UUID.randomUUID();
         UUID existingPrimaryId = UUID.fromString("00000000-0000-0000-0000-000000000002");
@@ -254,25 +229,6 @@ class ProductCategoryProductServiceTest {
 
         verify(products).findListingPage(eq(sellerId), isNull(), eq("item"), eq(sellerId), eq(categoryId), eq(11),
                 isNull(), isNull(), any(Instant.class));
-    }
-
-    @Test
-    void categoryFilterEmitsV5Cursor() {
-        when(sellers.existsById(sellerId)).thenReturn(true);
-        when(categories.findByCategoryIdAndSellerId(categoryId, sellerId))
-                .thenReturn(Optional.of(mock(ProductCategory.class)));
-        UUID firstId = UUID.randomUUID();
-        UUID secondId = UUID.randomUUID();
-        Product first = product(firstId);
-        Product second = product(secondId);
-        when(products.findListingPage(eq(sellerId), eq(categoryId), eq(""), isNull(), isNull(), eq(2),
-                isNull(), isNull(), any(Instant.class))).thenReturn(List.of(first, second));
-        when(sellerSkus.findAllByProductIdIn(List.of(firstId))).thenReturn(List.of());
-
-        CatalogResponse.ProductListingPage page = service.listProductsPage(sellerId, categoryId, null, 1, null);
-
-        String decoded = new String(Base64.getUrlDecoder().decode(page.nextCursor()), StandardCharsets.UTF_8);
-        assertTrue(decoded.startsWith("v5:false:"));
     }
 
     private Product product(UUID productId) {

@@ -20,7 +20,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -167,21 +166,6 @@ abstract class AdCloseFixture {
                 """, sale.event(), sale.bid(), Timestamp.from(sale.at()), sale.order(), sale.gross());
         jdbc.update("INSERT INTO ad_conversion_item(conversion_event_id, order_item_id, value_micros) VALUES (?, ?, ?)",
                 sale.event(), sale.item(), sale.gross());
-    }
-
-    UUID refund(Sale sale, String status) {
-        UUID refund = UUID.randomUUID();
-        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
-            jdbc.update("""
-                    INSERT INTO order_refund_request(refund_id, order_id, seller_id, idempotency_key, amount_won,
-                        refund_status, created_at, payment_refund_status)
-                    VALUES (?, ?, ?, ?, ?, 'PARTIALLY_RECORDED', ?, ?)
-                    """, refund, sale.order(), sale.owner().seller(), "refund-" + refund, sale.unitWon(),
-                    Timestamp.from(sale.at().minusSeconds(60)), status);
-            jdbc.update("INSERT INTO order_refund_request_item(refund_id, order_item_id, quantity) VALUES (?, ?, 1)",
-                    refund, sale.item());
-        });
-        return refund;
     }
 
     String state(Campaign owner, LocalDate date) {

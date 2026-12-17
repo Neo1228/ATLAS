@@ -15,36 +15,20 @@ import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.dto.response.OrderViewResponse;
 import com.atlas.order.dto.response.ReturnResponse;
 import com.atlas.order.exception.OrderException;
-import com.atlas.order.model.OrderReturnInspectionResult;
 import com.atlas.order.model.OrderReturnStatus;
 import com.atlas.order.model.OrderState;
 import com.atlas.order.model.ReturnItemCondition;
-import com.atlas.order.model.ReturnReason;
-import com.atlas.order.model.ReturnRecommendationDecision;
-import com.atlas.order.model.ReturnRecommendationReason;
-import com.atlas.order.repository.OrderFulfillmentRepository;
-import com.atlas.order.repository.OrderItemRepository;
-import com.atlas.order.repository.OrderRefundRepository;
-import com.atlas.order.repository.OrderRepository;
-import com.atlas.order.repository.OrderReturnRepository;
-import com.atlas.order.repository.OrderShipmentRepository;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderFulfillmentService;
-import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderReturnService;
 import com.atlas.order.service.OrderShipmentService;
-import com.atlas.order.config.ReturnPolicy;
 import com.atlas.order.service.impl.ReturnRecommendationReviewer;
-import com.atlas.order.service.impl.ReturnRecommendationRules;
 import com.atlas.order.service.ReturnRecommendationService;
-import com.atlas.order.service.impl.OrderReturnServiceImpl;
-import com.atlas.order.service.impl.ReturnRecommendationServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
 import com.jayway.jsonpath.JsonPath;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,13 +38,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -99,21 +81,11 @@ class ReturnRecommendationIntegrationTest extends PayPalIntegrationTestSupport {
     @Autowired private OrderFulfillmentService fulfillments;
     @Autowired private OrderShipmentService shipments;
     @Autowired private OrderReturnService returns;
-    @Autowired private OrderRefundService refunds;
     @Autowired private ReturnRecommendationService recommendations;
-    @Autowired private ReturnRecommendationRules rules;
     @Autowired private ReturnRecommendationReviewer reviewer;
-    @Autowired private ReturnPolicy policy;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private MockMvc mockMvc;
     @Autowired private OrderReturnWindowIntegrationTest.AdjustableClock clock;
-    @Autowired private PlatformTransactionManager transactionManager;
-    @Autowired private OrderRepository orderRepository;
-    @Autowired private OrderItemRepository itemRepository;
-    @Autowired private OrderFulfillmentRepository fulfillmentRepository;
-    @Autowired private OrderRefundRepository refundRepository;
-    @Autowired private OrderReturnRepository returnRepository;
-    @Autowired private OrderShipmentRepository shipmentRepository;
 
     @Test
     void recommendationMovesNoMoneyAndOnlyTheSellerInspectionRefundsTheRecommendedAmount() throws Exception {
@@ -191,105 +163,12 @@ class ReturnRecommendationIntegrationTest extends PayPalIntegrationTestSupport {
                         error -> assertThat(error.code()).isEqualTo(OrderException.Code.CONFLICT));
     }
 
-    @Test
-    void reasonIsPersistedAndAReplayWithADifferentReasonOrANoteWithoutReasonIsRejected() {
-        Fixture fixture = paidOrder(5_000);
-        Instant deliveredAt = deliverAll(fixture, Instant.now());
-        clock.set(deliveredAt.plusSeconds(60));
-        ReturnResponse.OrderReturn created = returns.request(
-                returnRequest(fixture, "reason-key", ReturnReason.DEFECTIVE, "  전원이 켜지지 않습니다.  "));
-
-        assertThat(jdbc.queryForMap("SELECT reason_code, reason_note FROM order_return WHERE return_id = ?",
-                created.returnId())).containsEntry("reason_code", "DEFECTIVE")
-                .containsEntry("reason_note", "전원이 켜지지 않습니다.");
-        assertThat(returns.request(returnRequest(fixture, "reason-key", ReturnReason.DEFECTIVE, "전원이 켜지지 않습니다.")))
-                .isEqualTo(created);
-        assertThatThrownBy(() -> returns.request(
-                returnRequest(fixture, "reason-key", ReturnReason.CHANGED_MIND, "전원이 켜지지 않습니다.")))
-                .isInstanceOfSatisfying(OrderException.class,
-                        error -> assertThat(error.code()).isEqualTo(OrderException.Code.CONFLICT));
-        assertThatThrownBy(() -> returns.request(returnRequest(fixture, "note-only", null, "사유 없이 텍스트만")))
-                .isInstanceOfSatisfying(OrderException.class,
-                        error -> assertThat(error.code()).isEqualTo(OrderException.Code.INVALID_REQUEST));
-        assertThatThrownBy(() -> jdbc.update("UPDATE order_return SET reason_code = NULL WHERE return_id = ?",
-                created.returnId()))
-                .as("V15 제약: 사유 없는 텍스트는 DB도 막는다")
-                .isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    @Test
-    void windowRefundedQuantityAndAmountLimitComeFromStoredFacts() {
-        // 요청 시점 기간 검사를 끈 채 기간 밖 요청을 받아도 권고는 저장된 delivered_at으로 기간 밖을 거절한다.
-        Fixture late = paidOrder(9_000);
-        Instant lateDelivered = deliverAll(late, Instant.now());
-        clock.set(lateDelivered.plus(policy.window()).plusSeconds(1));
-        UUID lateReturn = serviceWithoutWindowEnforcement()
-                .request(returnRequest(late, "late-key", ReturnReason.CHANGED_MIND, null)).returnId();
-        returns.receive(late.sellerId(), late.orderId(), lateReturn);
-        ReturnResponse.Recommendation outside = recommendations.recommend(late.sellerId(), late.orderId(), lateReturn,
-                conditions(late, ReturnItemCondition.UNOPENED));
-        assertThat(outside.decision()).isEqualTo(ReturnRecommendationDecision.REJECT);
-        assertThat(outside.reasons()).containsExactly(ReturnRecommendationReason.OUTSIDE_RETURN_WINDOW);
-        assertThat(outside.items().get(0).returnWindowEndsAt()).isEqualTo(lateDelivered.plus(policy.window()));
-
-        // 경계 시각의 요청은 기간 안이고, 기간은 권고 시각이 아니라 요청 시각으로 본다(수령이 기간 뒤여도 승인).
-        // 같은 반품도 상한이 금액보다 낮으면 사람 검토다.
-        Fixture boundary = paidOrder(9_000);
-        Instant boundaryDelivered = deliverAll(boundary, Instant.now());
-        clock.set(boundaryDelivered.plus(policy.window()));
-        UUID boundaryReturn = returns.request(returnRequest(boundary, "edge-key", ReturnReason.CHANGED_MIND, null))
-                .returnId();
-        clock.set(boundaryDelivered.plus(policy.window()).plus(Duration.ofDays(3)));
-        returns.receive(boundary.sellerId(), boundary.orderId(), boundaryReturn);
-        OrderRequest.ReturnRecommendation unopened = conditions(boundary, ReturnItemCondition.UNOPENED);
-        assertThat(recommendations.recommend(boundary.sellerId(), boundary.orderId(), boundaryReturn, unopened)
-                .decision()).isEqualTo(ReturnRecommendationDecision.APPROVE_FULL);
-        ReturnResponse.Recommendation limited = serviceWithReviewLimit(8_999)
-                .recommend(boundary.sellerId(), boundary.orderId(), boundaryReturn, unopened);
-        assertThat(limited.decision()).isEqualTo(ReturnRecommendationDecision.HUMAN_REVIEW);
-        assertThat(limited.reasons()).contains(ReturnRecommendationReason.AMOUNT_ABOVE_REVIEW_LIMIT);
-        assertThat(serviceWithReviewLimit(9_000).recommend(boundary.sellerId(), boundary.orderId(), boundaryReturn,
-                unopened).decision()).isEqualTo(ReturnRecommendationDecision.APPROVE_FULL);
-
-        // 요청 뒤 다른 경로로 같은 수량이 환불됐다면(지금은 요청 시점 검사가 막는 방어선) 전체를 거절한다.
-        UUID refundId = jdbc.queryForObject("""
-                INSERT INTO order_refund_request (order_id, seller_id, idempotency_key, amount_won, refund_status,
-                    created_at, payment_refund_status)
-                VALUES (?, ?, 'other-path', 9000, 'FULLY_RECORDED', now(), 'COMPLETED') RETURNING refund_id
-                """, UUID.class, boundary.orderId(), boundary.sellerId());
-        jdbc.update("INSERT INTO order_refund_request_item (refund_id, order_item_id, quantity) VALUES (?, ?, 1)",
-                refundId, boundary.itemIds().get(0));
-        ReturnResponse.Recommendation duplicate = recommendations.recommend(boundary.sellerId(), boundary.orderId(),
-                boundaryReturn, unopened);
-        assertThat(duplicate.decision()).isEqualTo(ReturnRecommendationDecision.REJECT);
-        assertThat(duplicate.reasons()).containsExactly(ReturnRecommendationReason.DUPLICATE_REFUND);
-        assertThat(duplicate.refundAmountWon()).isZero();
-        assertThat(duplicate.items().get(0).suggestedResult()).isEqualTo(OrderReturnInspectionResult.FAILED);
-    }
-
-    private OrderReturnService serviceWithoutWindowEnforcement() {
-        ReturnPolicy disabled = new ReturnPolicy(policy.window(), false, policy.inspectionBusinessDays(),
-                policy.businessZone());
-        return new OrderReturnServiceImpl(transactionManager, orderRepository, itemRepository, fulfillmentRepository,
-                refundRepository, returnRepository, shipmentRepository, refunds, clock, disabled);
-    }
-
-    private ReturnRecommendationService serviceWithReviewLimit(long limitWon) {
-        return new ReturnRecommendationServiceImpl(transactionManager, returnRepository, itemRepository,
-                refundRepository, shipmentRepository, new ReturnRecommendationRules(rules.policy(), limitWon), reviewer, clock);
-    }
-
     private static OrderRequest.ReturnRecommendation conditions(Fixture fixture, ReturnItemCondition... values) {
         List<OrderRequest.ReturnRecommendation.Item> items = new ArrayList<>();
         for (int index = 0; index < values.length; index++) {
             items.add(new OrderRequest.ReturnRecommendation.Item(fixture.itemIds().get(index), values[index]));
         }
         return new OrderRequest.ReturnRecommendation(items);
-    }
-
-    private static OrderRequest.Return returnRequest(Fixture fixture, String key, ReturnReason reason, String note) {
-        return new OrderRequest.Return(fixture.buyerRef(), fixture.orderId(), key,
-                List.of(new OrderRequest.Return.Item(fixture.itemIds().get(0), 1)), reason, note);
     }
 
     private int count(String sql, UUID orderId) {

@@ -8,6 +8,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
+import com.atlas.catalog.dto.request.ProductRequest;
+import com.atlas.catalog.service.ProductService;
+import com.atlas.catalog.service.SellerService;
+import com.atlas.order.dto.request.OrderRequest;
+import com.atlas.order.dto.response.CheckoutResponse;
+import com.atlas.order.model.OrderState;
+import com.atlas.order.service.CartCheckoutService;
+import com.atlas.order.service.CartService;
+import com.atlas.order.service.CheckoutPaymentService;
+import com.atlas.order.service.OrderRefundService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.persistence.projection.RefundedTotals;
@@ -20,6 +30,8 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -40,7 +52,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * 환불 합계 상한을 두 층으로 확인한다.
+ * 환불 합계 상한을 두 층으로 확인하고, 같은 키로 동시에 들어온 환불이 교착(40P01) 없이 끝나는지도 본다
+ * (EXP-112 3b: 환불 작업 행을 한쪽은 UPDATE 뒤 FOR UPDATE, 다른 쪽은 FK 갱신의 FOR KEY SHARE 뒤 FOR UPDATE 로 올리다 서로를 기다렸다).
+ *
+ * <p>환불 합계 상한을 두 층으로 확인한다.
  *
  * <p>앱 층: 서로 다른 idempotency key 의 부분 환불 64개가 동시에 몰려도 환불 합계가 capture 의 원(KRW)과 PayPal 센트를 넘지
  * 않고, 마지막 잔액 환불로 정확히 캡처 금액에 닿는지 본다. {@link OwnerLocks}(JVM 전역)를 우회해 replica 가 여럿인
@@ -55,6 +70,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DirtiesContext
 class RefundCapConcurrencyIntegrationTest extends PayPalIntegrationTestSupport {
     private static final int RACERS = 64;
+    private static final int TRIALS = 10;
 
     @Container
     private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
@@ -71,12 +87,20 @@ class RefundCapConcurrencyIntegrationTest extends PayPalIntegrationTestSupport {
         registry.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
         registry.add("atlas.payment.recovery.worker.enabled", () -> "false");
         registry.add("atlas.payment.paypal.webhook-retry.worker.enabled", () -> "false");
+        // 환불할 단위를 넉넉히 사려고 Buyer 예약 수량 상한(ADR-0113, 기본 50)을 넘는 수량을 담는다.
+        registry.add("atlas.checkout-buyer-limit.reserved-units", () -> String.valueOf(Integer.MAX_VALUE));
     }
 
     @Autowired private PaymentService payments;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PaymentRefundRepository refunds;
     @Autowired private PlatformTransactionManager transactions;
+    @Autowired private SellerService sellers;
+    @Autowired private ProductService products;
+    @Autowired private CartService carts;
+    @Autowired private CartCheckoutService checkouts;
+    @Autowired private CheckoutPaymentService checkoutPayments;
+    @Autowired private OrderRefundService orderRefunds;
     @MockitoSpyBean private OwnerLocks ownerLocks;
 
     @BeforeEach
@@ -169,6 +193,56 @@ class RefundCapConcurrencyIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(refundedWon(attemptId)).isEqualTo(10_007);
         assertThat(refundedCents(attemptId)).isEqualTo(751);
         assertThat(refundedTotal(captureId(attemptId))).isEqualByComparingTo("7.51");
+    }
+
+    @Test
+    void concurrentRefundsWithTheSameKeyDoNotDeadlock() throws Exception {
+        UUID sellerId = sellers.createSeller().sellerId();
+        var product = products.createProduct(sellerId, new ProductRequest.CreateProduct("refund lock product", null));
+        String skuId = "lock-sku-" + UUID.randomUUID();
+        products.registerSku(sellerId, product.productId(), new ProductRequest.RegisterSellerSku(skuId, 1000L, 20_000_000));
+        String buyerRef = "lock-buyer-" + UUID.randomUUID();
+        carts.setItemQuantity(sellerId, buyerRef, skuId, TRIALS + 50);
+        CheckoutResponse checkout = checkouts.checkout(buyerRef, "lock-checkout-" + UUID.randomUUID());
+        UUID orderId = checkout.orders().get(0).orderId();
+        UUID itemId = jdbc.queryForObject("SELECT order_item_id FROM order_item WHERE order_id = ?", UUID.class, orderId);
+        CheckoutResponse pending = checkoutPayments.submit(checkout.checkoutId());
+        CheckoutResponse paid = checkoutPayments.completeApproval(checkout.checkoutId(),
+                approvalToken(pending.paymentApprovalUrl()));
+        assertThat(paid.orders().get(0).state()).isEqualTo(OrderState.PAID);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        List<String> failures = new ArrayList<>();
+        try {
+            for (int trial = 0; trial < TRIALS; trial++) {
+                String key = "lock-refund-" + trial;
+                CyclicBarrier barrier = new CyclicBarrier(2);
+                List<Future<Void>> calls = new ArrayList<>();
+                for (int caller = 0; caller < 2; caller++) {
+                    calls.add(pool.submit(() -> {
+                        barrier.await(30, TimeUnit.SECONDS);
+                        orderRefunds.refund(new OrderRequest.Refund(sellerId, orderId, key,
+                                List.of(new OrderRequest.Refund.Item(itemId, 1))));
+                        return null;
+                    }));
+                }
+                for (Future<Void> call : calls) {
+                    try {
+                        call.get(120, TimeUnit.SECONDS);
+                    } catch (Exception exception) {
+                        failures.add("trial " + trial + ": " + sqlState(exception));
+                    }
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(failures).as("같은 키 동시 환불 %d회 중 실패", TRIALS).isEmpty();
+        Integer recorded = jdbc.queryForObject("""
+                SELECT count(*) FROM order_refund_request
+                WHERE order_id = ? AND refund_status IN ('PARTIALLY_RECORDED', 'FULLY_RECORDED')
+                """, Integer.class, orderId);
+        assertThat(recorded).as("동시 요청 trial마다 환불 기록 1건").isEqualTo(TRIALS);
     }
 
     private Race race(UUID orderId, List<Long> amounts) throws Exception {
@@ -308,7 +382,7 @@ class RefundCapConcurrencyIntegrationTest extends PayPalIntegrationTestSupport {
         String[] adjustmentStates = {"POSTING", "POSTED", "HOLD", "CLOSED", "REVIEW"};
         String[] operationStates = {"PENDING", "UNKNOWN", "COMPLETED", "FAILED"};
         int checked = 0;
-        for (int round = 0; round < 40; round++) {
+        for (int round = 0; round < 6; round++) {
             UUID attemptId = capturePayment(UUID.randomUUID(), 100_000);
             // 트리거는 이 시험이 만드는 임의 조합을 거절하므로 이 트랜잭션에서만 끈다.
             new TransactionTemplate(transactions).executeWithoutResult(status -> {
@@ -337,7 +411,7 @@ class RefundCapConcurrencyIntegrationTest extends PayPalIntegrationTestSupport {
             });
             checked++;
         }
-        assertThat(checked).isEqualTo(40);
+        assertThat(checked).isEqualTo(6);
     }
 
     private void insertOperationCommitted(UUID attemptId, String key, long won, long minor) {

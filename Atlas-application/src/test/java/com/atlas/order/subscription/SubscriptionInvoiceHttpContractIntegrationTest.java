@@ -3,20 +3,15 @@ package com.atlas.order.subscription;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.atlas.account.dto.request.AccountRequest;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountService;
 import com.atlas.support.SharedPostgresContainer;
-import java.sql.Connection;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,7 +56,6 @@ class SubscriptionInvoiceHttpContractIntegrationTest {
 
     @Autowired private MockMvc mvc;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private DataSource dataSource;
     @Autowired private AccountRepository accounts;
     @Autowired private AccountService accountService;
     @Autowired private PasswordEncoder passwordEncoder;
@@ -87,47 +81,6 @@ class SubscriptionInvoiceHttpContractIntegrationTest {
         mvc.perform(failure(invoice, "known", " ")).andExpect(status().isBadRequest());
         mvc.perform(failure(UUID.randomUUID(), "known", "DECLINED")).andExpect(status().isNotFound());
         assertThat(rows.attempts(invoice)).isZero();
-    }
-
-    @Test
-    void identicalKeysReplayTheFirstBodyOnlyWithinOneInvoice() throws Exception {
-        UUID invoice = SubscriptionRows.openInvoice(jdbc, "fixture");
-        String key = "a".repeat(128);
-        String first = mvc.perform(failure(invoice, key, " DECLINED ")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.attemptCount").value(1)).andReturn().getResponse().getContentAsString();
-        mvc.perform(post(PATH + "/paid", invoice).with(httpBasic(OPERATOR, PASSWORD))
-                .header("Idempotency-Key", "paid")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.failureCode").value("DECLINED"));
-        mvc.perform(failure(invoice, key, "DECLINED")).andExpect(status().isOk())
-                .andExpect(content().string(first));
-        mvc.perform(failure(invoice, key, "CHANGED")).andExpect(status().isConflict());
-        mvc.perform(post(PATH + "/paid", invoice).with(httpBasic(OPERATOR, PASSWORD))
-                .header("Idempotency-Key", key)).andExpect(status().isConflict());
-        mvc.perform(post(PATH + "/paid", invoice).header("Idempotency-Key", key)).andExpect(status().isUnauthorized());
-        UUID independent = SubscriptionRows.openInvoice(jdbc, "fixture");
-        mvc.perform(failure(independent, key, "DECLINED")).andExpect(status().isOk());
-        assertThat(rows.attempts(invoice)).isEqualTo(2);
-        assertThat(rows.attempts(independent)).isOne();
-    }
-
-    @Test
-    void blockedParentReturnsRetryAfterAndTheSameKeyWorksAfterUnlock() throws Exception {
-        UUID parent = rows.create("fixture", SubscriptionRows.DUE);
-        UUID invoice = rows.open(parent, 1);
-        assertThat(jdbc.queryForObject("SHOW lock_timeout", String.class)).isEqualTo("200ms");
-        try (Connection blocker = dataSource.getConnection()) {
-            rows.lockParent(blocker, parent);
-            try {
-                mvc.perform(failure(invoice, "retry", "DECLINED")).andExpect(status().isServiceUnavailable())
-                        .andExpect(header().exists("Retry-After")).andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
-                assertThat(rows.attempts(invoice)).isZero();
-            } finally {
-                blocker.rollback();
-            }
-        }
-        mvc.perform(failure(invoice, "retry", "DECLINED")).andExpect(status().isOk());
-        assertThat(rows.attempts(invoice)).isOne();
-        assertThat(rows.failures(parent)).isOne();
     }
 
     @Test

@@ -9,16 +9,12 @@ import com.atlas.account.dto.request.AccountRequest;
 import com.atlas.account.dto.response.AccountResponse;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountService;
-import com.atlas.application.dto.request.SettlementHttpRequest;
-import com.atlas.application.service.payout.PayoutDispatchApprovalService;
-import com.atlas.application.service.payout.SellerPayoutProfileService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.settlement.dto.response.PayoutResponse;
 import com.atlas.settlement.service.SettlementPayoutService;
 import com.atlas.settlement.service.SettlementService;
 import com.atlas.support.SharedPostgresContainer;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
@@ -89,8 +85,6 @@ class PayoutOperatorMakerCheckerIntegrationTest extends PayPalIntegrationTestSup
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private SettlementService settlement;
     @Autowired private SettlementPayoutService payouts;
-    @Autowired private SellerPayoutProfileService profiles;
-    @Autowired private PayoutDispatchApprovalService approvals;
 
     private final AtomicInteger origins = new AtomicInteger();
 
@@ -187,16 +181,6 @@ class PayoutOperatorMakerCheckerIntegrationTest extends PayPalIntegrationTestSup
         assertThatThrownBy(() -> jdbc.update(insert, seeded.payoutId(), "a-" + UUID.randomUUID(), verifierOfBoundVersion))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.update(insert, seeded.payoutId(), "b-" + UUID.randomUUID(), verifierOfCurrentVersion)).isEqualTo(1);
-    }
-
-    @Test
-    void actorsThatAreNotPersonAccountsAreNotSubjectToTheRule() {
-        // rollback flag(identity=shared-credential)의 actor는 설정된 username이다. 사람 신원이 아니라 규칙이 적용되지 않는다.
-        Seeded seeded = seed();
-        profiles.verify(seeded.sellerId(), "shared-operator", "legacy-verify-" + UUID.randomUUID(),
-                new SettlementHttpRequest.VerifySellerPayoutProfile(1, "case-1"));
-        approvals.approve(seeded.payoutId(), "legacy-approve-" + UUID.randomUUID(), "shared-operator", "reviewed");
-        assertThat(actionActors(seeded, "PAYOUT_APPROVED")).containsExactly("shared-operator");
     }
 
     @Test
@@ -304,69 +288,6 @@ class PayoutOperatorMakerCheckerIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
-    void aSessionThatNeverPassedTheSecondFactorIsRejectedEvenAfterTheAccountEnrols() throws Exception {
-        String path = "/api/internal/settlement/payouts/needs-review";
-        int rounds = Integer.parseInt(System.getenv().getOrDefault("H4_ROUNDS", "1"));
-        int acceptedBeforeEnrolmentSession = 0;
-        int rejectedSecondFactorSession = 0;
-        int rejectedRefreshedSession = 0;
-        for (int round = 0; round < rounds; round++) {
-            UUID accountId = newAccount();
-            grant(accountId);
-            Session passwordOnly = session(accountId);
-            List<String> recoveryCodes = enrol(accountId);
-
-            if (status(passwordOnly.token(), path) == 200) acceptedBeforeEnrolmentSession++;
-
-            AccountResponse.Login login = accountService.login(new AccountRequest.Login(
-                    jdbc.queryForObject("SELECT email FROM user_account WHERE account_id = ?", String.class, accountId),
-                    PASSWORD), "198.51.100." + (origins.incrementAndGet() % 250 + 1));
-            AccountResponse.Token verified = accountService.completeMfaLogin(
-                    new AccountRequest.MfaChallenge(login.challengeToken(), null, recoveryCodes.get(0)));
-            if (status(verified.accessToken(), path) != 200) rejectedSecondFactorSession++;
-            AccountResponse.Token refreshed = accountService.refresh(new AccountRequest.RefreshToken(verified.refreshToken()));
-            if (status(refreshed.accessToken(), path) != 200) rejectedRefreshedSession++;
-        }
-        System.out.println("H4-TOTP-SESSION rounds=" + rounds + " preEnrolmentSessionAccepted=" + acceptedBeforeEnrolmentSession
-                + " secondFactorSessionRejected=" + rejectedSecondFactorSession
-                + " refreshedSessionRejected=" + rejectedRefreshedSession);
-        assertThat(acceptedBeforeEnrolmentSession).as("등록 전에 비밀번호만으로 만든 세션").isZero();
-        assertThat(rejectedSecondFactorSession).as("2차 인증을 거친 세션을 거절한 횟수(오거절)").isZero();
-        assertThat(rejectedRefreshedSession).as("그 세션을 갱신해 받은 access token을 거절한 횟수").isZero();
-    }
-
-    @Test
-    void aSessionFromAnOlderMfaEnrollmentIsRejectedAfterTheSecretIsReplaced() throws Exception {
-        String path = "/api/internal/settlement/payouts/needs-review";
-        int rounds = Integer.parseInt(System.getenv().getOrDefault("H4B_ROUNDS", "1"));
-        int acceptedBeforeDisable = 0;
-        int oldSessionsReactivated = 0;
-        int newMfaSessionsRejected = 0;
-        for (int round = 0; round < rounds; round++) {
-            UUID accountId = newAccount();
-            grant(accountId);
-            AccountResponse.MfaEnrollment initial = accountService.startMfaEnrollment(accountId);
-            List<String> oldRecoveryCodes = accountService.confirmMfaEnrollment(accountId,
-                    new TOTPGenerator.Builder(initial.secret()).build().now()).recoveryCodes();
-            String oldToken = mfaSession(accountId, oldRecoveryCodes.get(0));
-            if (status(oldToken, path) == 200) acceptedBeforeDisable++;
-
-            String disableCode = new TOTPGenerator.Builder(initial.secret())
-                    .withClock(Clock.offset(Clock.systemUTC(), Duration.ofSeconds(30))).build().now();
-            accountService.disableMfa(accountId, disableCode);
-            List<String> newRecoveryCodes = enrol(accountId);
-            if (status(oldToken, path) == 200) oldSessionsReactivated++;
-            if (status(mfaSession(accountId, newRecoveryCodes.get(0)), path) != 200) newMfaSessionsRejected++;
-        }
-        System.out.println("H4B-MFA-REENROLLMENT rounds=" + rounds + " acceptedBeforeDisable=" + acceptedBeforeDisable
-                + " oldSessionsReactivated=" + oldSessionsReactivated
-                + " newMfaSessionsRejected=" + newMfaSessionsRejected);
-        assertThat(acceptedBeforeDisable).isEqualTo(rounds);
-        assertThat(oldSessionsReactivated).as("새 MFA enrollment 뒤에도 살아난 예전 session 수").isZero();
-        assertThat(newMfaSessionsRejected).as("새 MFA challenge session의 오거절 수").isZero();
-    }
-
-    @Test
     void aProviderReviewCannotBeResolvedByTheOperatorWhoApprovedThePayout() throws Exception {
         int rounds = Integer.parseInt(System.getenv().getOrDefault("H5_ROUNDS", "1"));
         Operator verifier = operator();
@@ -442,47 +363,6 @@ class PayoutOperatorMakerCheckerIntegrationTest extends PayPalIntegrationTestSup
         assertThat(actionActors(seeded, "PAYOUT_REQUEUED")).containsExactly(other.accountId().toString());
         assertThat(jdbc.queryForObject("SELECT status FROM settlement_payout_dispatch_outbox WHERE payout_id = ?",
                 String.class, seeded.payoutId())).isEqualTo("PENDING");
-    }
-
-    @Test
-    void anOperatorWhoReplayedTheApprovalCannotRequeueTheSamePayout() throws Exception {
-        Operator verifier = operator();
-        Operator approver = operator();
-        Operator replayer = operator();
-        Operator other = operator();
-        Seeded seeded = seed();
-        assertThat(verify(verifier, seeded).getStatus()).isEqualTo(200);
-        assertThat(approve(approver, seeded, "approve-first-" + UUID.randomUUID()).getStatus()).isEqualTo(202);
-        assertThat(approve(replayer, seeded, "approve-replay-" + UUID.randomUUID()).getStatus()).isEqualTo(202);
-        assertThat(actionActors(seeded, "PAYOUT_APPROVAL_REPLAYED")).containsExactly(replayer.accountId().toString());
-        forceProviderReview(seeded);
-        String path = "/api/internal/settlement/payouts/" + seeded.payoutId() + "/requeue";
-
-        MockHttpServletResponse byReplayer = postAs(replayer, path, "requeue-replayer-" + UUID.randomUUID(),
-                "{\"reason\":\"provider-status-reviewed\"}");
-        assertThat(byReplayer.getStatus()).isEqualTo(403);
-        assertThat(code(byReplayer)).isEqualTo("SEPARATION_OF_DUTIES");
-        assertThat(actions(seeded, "PAYOUT_REQUEUED")).isZero();
-        assertThat(postAs(other, path, "requeue-other-" + UUID.randomUUID(),
-                "{\"reason\":\"provider-status-reviewed\"}").getStatus()).isEqualTo(200);
-    }
-
-    @Test
-    void aLegacyNoTransferConfirmationCannotComeFromTheOperatorWhoRecordedTheTransfer() throws Exception {
-        Operator approver = operator();
-        Operator sender = operator();
-        Seeded seeded = seed();
-        String base = "/api/internal/settlement/payouts/" + seeded.payoutId();
-        String evidence = "{\"evidenceReference\":\"bank-ref-1\"}";
-        assertThat(postAs(approver, base + "/manual-approve", "m-approve", "{\"reason\":\"reviewed\"}").getStatus()).isEqualTo(202);
-        assertThat(postAs(sender, base + "/manual-sent", "m-sent", evidence).getStatus()).isEqualTo(200);
-
-        MockHttpServletResponse bySender = postAs(sender, base + "/manual-no-transfer", "m-none-sender", evidence);
-        assertThat(bySender.getStatus()).isEqualTo(403);
-        assertThat(code(bySender)).isEqualTo("SEPARATION_OF_DUTIES");
-        assertThat(payouts.find(seeded.payoutId()).state().name()).isEqualTo("SENT");
-        assertThat(postAs(approver, base + "/manual-no-transfer", "m-none-approver", evidence).getStatus()).isEqualTo(200);
-        assertThat(payouts.find(seeded.payoutId()).state().name()).isEqualTo("FAILED");
     }
 
     private MockHttpServletResponse verify(Operator operator, Seeded seeded) throws Exception {

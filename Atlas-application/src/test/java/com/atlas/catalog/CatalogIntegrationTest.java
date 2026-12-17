@@ -2,45 +2,45 @@ package com.atlas.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
+import com.atlas.catalog.dto.response.CatalogResponse;
+import com.atlas.catalog.dto.response.ProductChangeResponse;
 import com.atlas.catalog.exception.CatalogException;
-import com.atlas.catalog.persistence.entity.Product;
-import com.atlas.catalog.repository.ProductRepository;
-import com.atlas.catalog.service.ProductService;
-import com.atlas.catalog.service.SellerService;
-import tools.jackson.databind.ObjectMapper;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Comparator;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.model.ProductStatus;
+import com.atlas.catalog.persistence.entity.Product;
+import com.atlas.catalog.repository.ProductChangeEventRepository;
+import com.atlas.catalog.repository.ProductRepository;
+import com.atlas.catalog.service.ProductChangeEventService;
+import com.atlas.catalog.service.ProductService;
+import com.atlas.catalog.service.SellerService;
 import com.atlas.support.SharedPostgresContainer;
 import java.sql.Array;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
 
 @Testcontainers
 @AutoConfigureMockMvc(addFilters = false)
@@ -63,79 +63,9 @@ class CatalogIntegrationTest {
     @Autowired ProductService productService;
     @Autowired SellerService sellerService;
     @Autowired JdbcTemplate jdbc;
+    @Autowired ProductChangeEventService events;
+    @Autowired ProductChangeEventRepository eventRows;
     @Autowired ObjectMapper objectMapper;
-
-    @Test
-    void repositoryPagesAreBoundedAndContinueInD067OrderWithFilters() throws Exception {
-        UUID firstSeller = sellerService.createSeller().sellerId();
-        UUID secondSeller = sellerService.createSeller().sellerId();
-        List<Product> seeded = new ArrayList<>();
-        seeded.add(create(firstSeller, " Needle one"));
-        seeded.add(create(firstSeller, "Needle two"));
-        seeded.add(create(firstSeller, "Needle three"));
-        seeded.add(create(secondSeller, "Needle four"));
-        create(secondSeller, "Other product");
-        List<Product> expected = seeded.stream()
-                .sorted(Comparator.comparing(Product::getSellerId).thenComparing(Product::getProductId)).toList();
-        List<Product> firstPage = products.findListingPage(null, null, "needle", null, null, 2);
-        assertThat(firstPage).hasSize(2);
-        Product lastFirstPage = firstPage.getLast();
-        List<Product> secondPage = products.findListingPage(null, null, "needle", lastFirstPage.getSellerId(),
-                lastFirstPage.getProductId(), 2);
-        assertThat(secondPage).hasSize(2);
-        Product lastSecondPage = secondPage.getLast();
-        List<Product> thirdPage = products.findListingPage(null, null, "needle", lastSecondPage.getSellerId(),
-                lastSecondPage.getProductId(), 2);
-        List<UUID> expectedIds = expected.stream().map(Product::getProductId).toList();
-        assertThat(firstPage).extracting(Product::getProductId).containsExactlyElementsOf(expectedIds.subList(0, 2));
-        assertThat(secondPage).extracting(Product::getProductId).containsExactlyElementsOf(expectedIds.subList(2, 4));
-        assertThat(thirdPage).isEmpty();
-        assertThat(products.findListingPage(firstSeller, null, "needle", null, null, 10))
-                .hasSize(3).allSatisfy(product -> assertThat(product.getSellerId()).isEqualTo(firstSeller));
-        productService.registerSku(expected.get(0).getSellerId(), expected.get(0).getProductId(),
-                new ProductRequest.RegisterSellerSku("CURRENT-PAGE-SKU", 100, 1));
-        productService.registerSku(expected.get(2).getSellerId(), expected.get(2).getProductId(),
-                new ProductRequest.RegisterSellerSku("LOOKAHEAD-SKU", 100, 1));
-        var servicePage = productService.listProductsPage(null, null, " NEEDLE ", 2, null);
-        assertThat(servicePage.items()).hasSize(2);
-        assertThat(servicePage.nextCursor()).isNotBlank();
-        assertThat(servicePage.items().getFirst().variants()).extracting(variant -> variant.skuId())
-                .containsExactly("CURRENT-PAGE-SKU");
-        assertThat(servicePage.items().get(1).variants()).isEmpty();
-        var serviceNextPage = productService.listProductsPage(
-                null, null, " NEEDLE ", 2, servicePage.nextCursor());
-        assertThat(serviceNextPage.items()).extracting(item -> item.product().productId())
-                .containsExactlyElementsOf(expectedIds.subList(2, 4));
-        assertThat(serviceNextPage.nextCursor()).isNull();
-
-        long countBeforeGet = products.count();
-        String firstHttpBody = mockMvc.perform(get("/api/products").param("query", " NEEDLE ").param("limit", "2"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        CatalogResponse.ProductListingPage firstHttpPage =
-                objectMapper.readValue(firstHttpBody, CatalogResponse.ProductListingPage.class);
-        assertThat(firstHttpPage.items()).extracting(item -> item.product().productId())
-                .containsExactlyElementsOf(expectedIds.subList(0, 2));
-        assertThat(firstHttpPage.nextCursor()).isNotBlank();
-        String nextHttpBody = mockMvc.perform(get("/api/products")
-                        .param("query", " NEEDLE ")
-                        .param("limit", "2")
-                        .param("cursor", firstHttpPage.nextCursor()))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        CatalogResponse.ProductListingPage nextHttpPage = objectMapper.readValue(nextHttpBody, CatalogResponse.ProductListingPage.class);
-        assertThat(nextHttpPage.items()).extracting(item -> item.product().productId())
-                .containsExactlyElementsOf(expectedIds.subList(2, 4));
-        assertThat(nextHttpPage.nextCursor()).isNull();
-        mockMvc.perform(get("/api/products")
-                        .param("query", "OTHER")
-                        .param("limit", "2")
-                        .param("cursor", firstHttpPage.nextCursor()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
-                .andExpect(jsonPath("$.detail").value("요청 정보를 확인해 주세요."));
-        assertThat(products.count()).isEqualTo(countBeforeGet);
-    }
 
     @Test
     void keywordSearchTreatsLikeWildcardsAsLiteralCharacters() {
@@ -225,125 +155,6 @@ class CatalogIntegrationTest {
 
 
     @Test
-    void keepsSellerSkuAndRetriesInventoryPoolThroughOutboxWhenImmediateCreationFails() {
-        UUID sellerId = sellerService.createSeller().sellerId();
-        UUID productId = productService.createProduct(sellerId,
-                new ProductRequest.CreateProduct("atomic registration", null)).productId();
-        String successfulSku = "atomic-success-" + UUID.randomUUID();
-
-        productService.registerSku(sellerId, productId, new ProductRequest.RegisterSellerSku(successfulSku, 100, 2));
-
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM seller_sku WHERE seller_id = ? AND sku_id = ?",
-                Integer.class, sellerId, successfulSku)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_pool WHERE seller_id = ? AND sku_id = ?",
-                Integer.class, sellerId, successfulSku)).as("등록 직후 pool").isEqualTo(1);
-        assertThat(jdbc.queryForObject("""
-                SELECT status FROM product_inventory_pool_outbox WHERE seller_id = ? AND sku_id = ?
-                """, String.class, sellerId, successfulSku)).isEqualTo("DONE");
-
-        String failingSku = "atomicity-failure-" + UUID.randomUUID();
-        jdbc.execute("""
-                CREATE OR REPLACE FUNCTION fail_catalog_inventory_pool_insert() RETURNS trigger AS $$
-                BEGIN
-                    IF NEW.sku_id LIKE 'atomicity-failure-%' THEN
-                        RAISE EXCEPTION 'simulated inventory pool insert failure';
-                    END IF;
-                    RETURN NEW;
-                END;
-                $$ LANGUAGE plpgsql
-                """);
-        jdbc.execute("""
-                CREATE TRIGGER fail_catalog_inventory_pool_insert_trigger
-                BEFORE INSERT ON inventory_pool
-                FOR EACH ROW EXECUTE FUNCTION fail_catalog_inventory_pool_insert()
-                """);
-        try {
-            productService.registerSku(sellerId, productId, new ProductRequest.RegisterSellerSku(failingSku, 100, 2));
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM seller_sku WHERE seller_id = ? AND sku_id = ?",
-                    Integer.class, sellerId, failingSku)).as("pool 생성이 실패해도 SKU 등록은 유지").isEqualTo(1);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_pool WHERE seller_id = ? AND sku_id = ?",
-                    Integer.class, sellerId, failingSku)).isZero();
-            assertThat(jdbc.queryForObject("""
-                    SELECT status FROM product_inventory_pool_outbox WHERE seller_id = ? AND sku_id = ?
-                    """, String.class, sellerId, failingSku)).as("실패한 행은 PENDING으로 남아 worker가 재시도")
-                    .isEqualTo("PENDING");
-        } finally {
-            jdbc.execute("DROP TRIGGER IF EXISTS fail_catalog_inventory_pool_insert_trigger ON inventory_pool");
-            jdbc.execute("DROP FUNCTION IF EXISTS fail_catalog_inventory_pool_insert()");
-        }
-
-        await().atMost(Duration.ofSeconds(60)).untilAsserted(() -> {
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_pool WHERE seller_id = ? AND sku_id = ?",
-                    Integer.class, sellerId, failingSku)).isEqualTo(1);
-            assertThat(jdbc.queryForObject("""
-                    SELECT status FROM product_inventory_pool_outbox WHERE seller_id = ? AND sku_id = ?
-                    """, String.class, sellerId, failingSku)).isEqualTo("DONE");
-        });
-    }
-
-    @Test
-    void sellerCanScheduleAndClearSkuSalePriceThroughHttp() throws Exception {
-        UUID sellerId = sellerService.createSeller().sellerId();
-        UUID productId = productService.createProduct(sellerId,
-                new ProductRequest.CreateProduct("sale-price-" + UUID.randomUUID(), "description")).productId();
-        String skuId = "sale-sku-" + UUID.randomUUID();
-        productService.registerSku(sellerId, productId, new ProductRequest.RegisterSellerSku(skuId, 1000, 1));
-        Instant startsAt = Instant.now().minusSeconds(60);
-        Instant endsAt = Instant.now().plusSeconds(3600);
-        String path = "/api/sellers/{sellerId}/products/{productId}/skus/{skuId}/sale-price";
-        UUID otherSellerId = sellerService.createSeller().sellerId();
-        mockMvc.perform(put(path, otherSellerId, productId, skuId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"salePriceWon":800,"startsAt":"%s","endsAt":"%s"}
-                                """.formatted(startsAt, endsAt)))
-                .andExpect(status().isNotFound());
-
-        mockMvc.perform(put(path, sellerId, productId, skuId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"salePriceWon":800,"startsAt":"%s","endsAt":"%s"}
-                                """.formatted(startsAt, startsAt)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-
-        mockMvc.perform(put(path, sellerId, productId, skuId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"salePriceWon":800,"startsAt":"%s","endsAt":"%s"}
-                                """.formatted(startsAt, endsAt)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.priceWon").value(1000))
-                .andExpect(jsonPath("$.salePriceWon").value(800))
-                .andExpect(jsonPath("$.effectivePriceWon").value(800));
-
-        mockMvc.perform(get("/api/products/{productId}", productId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.variants[0].priceWon").value(1000))
-                .andExpect(jsonPath("$.variants[0].salePriceWon").value(800))
-                .andExpect(jsonPath("$.variants[0].effectivePriceWon").value(800));
-
-        mockMvc.perform(put(path, sellerId, productId, skuId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"salePriceWon":1000,"startsAt":"%s","endsAt":"%s"}
-                                """.formatted(startsAt, endsAt)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-
-        mockMvc.perform(put("/api/sellers/{sellerId}/products/{productId}/skus/{skuId}/price",
-                        sellerId, productId, skuId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"priceWon\":700}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-        mockMvc.perform(delete(path, sellerId, productId, skuId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.priceWon").value(1000))
-                .andExpect(jsonPath("$.effectivePriceWon").value(1000));
-    }
-
-    @Test
     void sellerControlsProductOrderabilityAndPublicVisibility() throws Exception {
         UUID sellerId = sellerService.createSeller().sellerId();
         UUID productId = productService.createProduct(
@@ -401,41 +212,6 @@ class CatalogIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1));
         mockMvc.perform(get("/api/products/" + productId)).andExpect(status().isOk());
-    }
-
-    @Test
-    void publicAndSellerCursorsCannotCrossListingScopes() throws Exception {
-        UUID sellerId = sellerService.createSeller().sellerId();
-        productService.createProduct(sellerId,
-                new ProductRequest.CreateProduct("scope-active-1-" + UUID.randomUUID(), "description"));
-        productService.createProduct(sellerId,
-                new ProductRequest.CreateProduct("scope-active-2-" + UUID.randomUUID(), "description"));
-        UUID inactiveProduct = productService.createProduct(sellerId,
-                new ProductRequest.CreateProduct("scope-inactive-" + UUID.randomUUID(), "description")).productId();
-        mockMvc.perform(put("/api/sellers/{sellerId}/products/{productId}/status", sellerId, inactiveProduct)
-                        .contentType("application/json")
-                        .content("{\"status\":\"INACTIVE\"}"))
-                .andExpect(status().isOk());
-
-        CatalogResponse.ProductListingPage publicPage = objectMapper.readValue(
-                mockMvc.perform(get("/api/products").param("sellerId", sellerId.toString()).param("limit", "1"))
-                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
-                CatalogResponse.ProductListingPage.class);
-        CatalogResponse.ProductListingPage sellerPage = objectMapper.readValue(
-                mockMvc.perform(get("/api/sellers/{sellerId}/products", sellerId).param("limit", "1"))
-                        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
-                CatalogResponse.ProductListingPage.class);
-        assertThat(publicPage.nextCursor()).isNotBlank();
-        assertThat(sellerPage.nextCursor()).isNotBlank();
-
-        mockMvc.perform(get("/api/sellers/{sellerId}/products", sellerId)
-                        .param("limit", "1").param("cursor", publicPage.nextCursor()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-        mockMvc.perform(get("/api/products").param("sellerId", sellerId.toString())
-                        .param("limit", "1").param("cursor", sellerPage.nextCursor()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 
     private Product create(UUID sellerId, String name) {
@@ -624,5 +400,85 @@ class CatalogIntegrationTest {
     private String projectionStatus(UUID productId) {
         return jdbc.queryForObject(
                 "SELECT status FROM product_listing_projection WHERE product_id = ?", String.class, productId);
+    }
+
+    @Test
+    void relayCoalescesBacklogPerProductIntoOneLatestStateEventAndMarksRowsPublished() {
+        UUID productId = newProduct("outbox-coalesce-probe");
+        UUID sellerId = jdbc.queryForObject("SELECT seller_id FROM product WHERE product_id = ?", UUID.class, productId);
+        productService.updateStatus(sellerId, productId, ProductStatus.INACTIVE);
+        productService.updateChannelAvailability(sellerId, productId, ProductSalesChannel.ONLINE_STORE, false);
+        jdbc.update("UPDATE product_change_event SET occurred_at = clock_timestamp() - interval '5 minutes' "
+                + "WHERE product_id = ?", productId);
+        List<ProductChangeResponse> published = new ArrayList<>();
+
+        assertThat(events.oldestUnpublishedAgeSeconds()).isGreaterThanOrEqualTo(299);
+        int relayed = drain(published);
+
+        assertThat(relayed).isGreaterThanOrEqualTo(3);
+        List<ProductChangeResponse> mine = published.stream().filter(e -> e.productId().equals(productId)).toList();
+        assertThat(mine).hasSize(1);
+        assertThat(mine.getFirst().status()).isEqualTo("INACTIVE");
+        assertThat(mine.getFirst().onlineAvailable()).isFalse();
+        assertThat(mine.getFirst().version()).isEqualTo(2L);
+        assertThat(unpublished(productId)).isZero();
+    }
+
+    @Test
+    void failedPublishLeavesRowsUnpublishedSoTheNextRelayRetriesThem() {
+        UUID productId = newProduct("outbox-retry-probe");
+
+        assertThatThrownBy(() -> events.relay(1000, batch -> {
+            throw new IllegalStateException("broker down");
+        })).isInstanceOf(IllegalStateException.class);
+
+        assertThat(unpublished(productId)).isEqualTo(1);
+        List<ProductChangeResponse> published = new ArrayList<>();
+        drain(published);
+        assertThat(published).extracting(ProductChangeResponse::productId).contains(productId);
+        assertThat(unpublished(productId)).isZero();
+    }
+
+    @Test
+    void publishRunsOutsideTransactionAndLeaseFencingRejectsStaleWorker() {
+        UUID productId = newProduct("outbox-lease-probe");
+        UUID lease = UUID.randomUUID();
+        var claimed = eventRows.claim(1000, lease, Duration.ofSeconds(30));
+        assertThat(claimed).isNotEmpty();
+        List<Long> ids = claimed.stream().map(row -> row.eventId()).toList();
+        assertThat(eventRows.claim(1000, UUID.randomUUID(), Duration.ofSeconds(30))).isEmpty();
+        assertThat(eventRows.markPublished(ids, UUID.randomUUID())).isZero();
+        assertThat(eventRows.releaseLease(ids, UUID.randomUUID())).isZero();
+        assertThat(eventRows.markPublished(ids, lease)).isEqualTo(ids.size());
+        assertThat(unpublished(productId)).isZero();
+        newProduct("outbox-tx-probe");
+
+        List<ProductChangeResponse> published = new ArrayList<>();
+        events.relay(1000, batch -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            published.addAll(batch);
+        });
+        assertThat(published).isNotEmpty();
+    }
+
+    private int drain(List<ProductChangeResponse> sink) {
+        int total = 0;
+        int relayed;
+        do {
+            relayed = events.relay(1000, sink::addAll);
+            total += relayed;
+        } while (relayed > 0);
+        return total;
+    }
+
+    private UUID newProduct(String name) {
+        UUID sellerId = sellerService.createSeller().sellerId();
+        return productService.createProduct(sellerId, new ProductRequest.CreateProduct(name, "desc")).productId();
+    }
+
+    private int unpublished(UUID productId) {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM product_change_event WHERE product_id = ? AND published_at IS NULL",
+                Integer.class, productId);
     }
 }

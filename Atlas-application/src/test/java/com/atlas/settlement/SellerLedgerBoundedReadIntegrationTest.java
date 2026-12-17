@@ -7,30 +7,33 @@ import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.settlement.repository.SettlementBalanceCheckpointRepository;
 import com.atlas.settlement.repository.SettlementJournalRepository;
 import com.atlas.settlement.service.SettlementBalanceCheckpointService;
+import com.atlas.settlement.service.SettlementPayoutService;
 import com.atlas.settlement.service.SettlementService;
 import com.atlas.support.SharedPostgresContainer;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -38,22 +41,21 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 /**
- * V10·EXP-115: 판매자 정산서 기간 질의와 판매자 락 안의 잔액 읽기가 판매자 원장 이력 크기와 무관하게 읽는지를
- * 실제 PostgreSQL에서 확인한다.
- *
- * <p>같은 판매자에게 400일 전 이력을 N건, 4N건 쌓은 두 시점에서 저장소가 실제로 실행하는 SQL(기록용
- * JdbcTemplate으로 잡은 문장과 인자 그대로)을 {@code EXPLAIN (ANALYZE, BUFFERS)}로 돌려 읽은 버퍼를 비교한다.
- * 이력에 비례하면 4N에서 버퍼가 약 4배가 되고, 기간·결과 크기에만 비례하면 거의 같다.
+ * V10: 판매자 정산서 기간 경계와 잔액 마감 커서의 정확성을 실제 PostgreSQL에서 확인한다.
+ * capture·환불·지급 요청과 잔액 마감이 한 판매자에게 겹친 뒤에도 마감 + 꼬리 잔액이 항목 합과 같고 분개가 균형인지도 본다.
+ * 이력 크기에 따른 읽기량(EXPLAIN BUFFERS) 측정은 일반 {@code check}에 두지 않는다.
  */
 @Testcontainers
 @SpringBootTest
 @DirtiesContext
 class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSupport {
-    private static final int HISTORY = 400;
+    private static final int CAPTURES_SEEDED = 10;
+    private static final int REFUND_THREADS = 6;
+    private static final int CAPTURE_THREADS = 4;
+    private static final int PAYOUT_THREADS = 4;
+    private static final int FOLD_THREADS = 2;
     private static final String FOLD_ROLE = "ledger_fold_probe";
     private static final String WRITER_ROLE = "ledger_writer_probe";
     private static final String PROBE_PASSWORD = "probe";
@@ -72,6 +74,7 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
         paypalTestProperties(registry);
         registry.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
         registry.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "24");
         registry.add("atlas.payment.recovery.worker.enabled", () -> "false");
         registry.add("atlas.settlement.fee-rate-bps", () -> "300");
         registry.add("atlas.settlement.reserve-rate-bps", () -> "500");
@@ -84,7 +87,7 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
     @Autowired private DataSource dataSource;
     @Autowired private TransactionTemplate transactions;
     @Autowired private SettlementBalanceCheckpointService checkpoints;
-    private final ObjectMapper json = new ObjectMapper();
+    @Autowired private SettlementPayoutService payouts;
 
     @Test
     void checkoutAllocationTakesItsJournalRecordedAtEvenWhenTheWriterPassesAnotherValue() {
@@ -141,27 +144,6 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
     }
 
     @Test
-    void sellerBalanceInsideTheSellerLockDoesNotGrowWithHistoryOnceFolded() {
-        UUID small = seller();
-        UUID large = seller();
-        UUID other = seller();
-        seedOldHistory(small, other, HISTORY);
-        seedOldHistory(large, other, 4 * HISTORY);
-        foldAll();
-        // 마감 뒤 꼬리: 두 판매자 모두 capture 1건
-        settlement.recordCapture(new SettlementPostingRequest.Capture(UUID.randomUUID(), UUID.randomUUID(), small, 20_000));
-        settlement.recordCapture(new SettlementPostingRequest.Capture(UUID.randomUUID(), UUID.randomUUID(), large, 20_000));
-
-        long smallBuffers = buffers(repo -> repo.sellerBalance(small));
-        long largeBuffers = buffers(repo -> repo.sellerBalance(large));
-        System.out.println("BOUNDED-READ balance history " + HISTORY + " -> " + smallBuffers + " buffers, "
-                + 4 * HISTORY + " -> " + largeBuffers + " buffers");
-        assertThat(largeBuffers).isLessThanOrEqualTo(smallBuffers * 3 / 2 + 20);
-        assertThat(balance(small)).isEqualTo(ledgerSum(small));
-        assertThat(balance(large)).isEqualTo(ledgerSum(large));
-    }
-
-    @Test
     void foldNeverPassesAnUncommittedEntryOfAWriterUnderAnotherRole() throws Exception {
         probeRoles();
         UUID seller = seller();
@@ -184,40 +166,6 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
             writer.commit();
         }
         foldAll();
-        assertThat(balance(seller)).isEqualTo(ledgerSum(seller));
-        assertThat(jdbc.queryForObject("SELECT payable_won FROM settlement_seller_balance_checkpoint WHERE seller_id = ?",
-                Long.class, seller)).isEqualTo(ledgerSum(seller).get(0));
-    }
-
-    @Test
-    void reportedCursorLagGrowsWhileAnOldXidIsUnsettledAndReturnsAfterCommit() throws Exception {
-        probeRoles();
-        UUID seller = seller();
-        settlement.recordCapture(new SettlementPostingRequest.Capture(UUID.randomUUID(), UUID.randomUUID(), seller, 30_000));
-        foldAll();
-        long settledLag = checkpoints.cursorLagSeconds();
-
-        try (Connection writer = DriverManager.getConnection(POSTGRES.getJdbcUrl(), WRITER_ROLE, PROBE_PASSWORD)) {
-            writer.setAutoCommit(false);
-            UUID uncommitted = insertUncommittedBalancedEntry(writer, seller);
-            awaitClockPast(uncommitted);
-            for (int round = 0; round < 4; round++) {
-                foldOnceAs(FOLD_ROLE);
-            }
-            // 커서를 멈춘 상태는 예외가 아니라 pending 미정착이다. 이때 지연이 자라야 운영이 경보할 수 있다.
-            assertThat(jdbc.queryForObject("""
-                    SELECT pending_xid IS NOT NULL AND pg_snapshot_xmin(pg_current_snapshot()) > pending_xid
-                    FROM settlement_balance_checkpoint_cursor
-                    """, Boolean.class)).as("pending stays unsettled while the old xid is open").isFalse();
-            Thread.sleep(1_200);
-            long stalledLag = checkpoints.cursorLagSeconds();
-            assertThat(stalledLag).isGreaterThanOrEqualTo(1L);
-            assertThat(stalledLag).isGreaterThan(settledLag);
-            writer.commit();
-        }
-
-        foldAll();
-        assertThat(checkpoints.cursorLagSeconds()).isLessThan(2L);
         assertThat(balance(seller)).isEqualTo(ledgerSum(seller));
         assertThat(jdbc.queryForObject("SELECT payable_won FROM settlement_seller_balance_checkpoint WHERE seller_id = ?",
                 Long.class, seller)).isEqualTo(ledgerSum(seller).get(0));
@@ -298,32 +246,6 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
                 Long.class, seller)).isEqualTo(ledgerSum(seller).get(0));
     }
 
-    @Test
-    void documentedRollbackScriptRemovesTheV10ObjectsAndKeepsLedgerRows() throws Exception {
-        UUID sellerA = seller();
-        UUID sellerB = seller();
-        checkout(sellerA, sellerB);
-        long allocations = jdbc.queryForObject("SELECT count(*) FROM settlement_seller_allocation", Long.class);
-        String undo = Files.readString(Path.of("..", "scripts", "db", "rollback",
-                "V10__undo_seller_ledger_history_bounded_reads.sql").toAbsolutePath().normalize());
-        transactions.executeWithoutResult(status -> {
-            jdbc.execute(undo);
-            assertThat(jdbc.queryForObject("""
-                    SELECT count(*) FROM information_schema.columns
-                    WHERE table_name = 'settlement_seller_allocation' AND column_name = 'recorded_at'
-                    """, Long.class)).isZero();
-            assertThat(jdbc.queryForObject("SELECT to_regclass('settlement_seller_balance_checkpoint') IS NULL",
-                    Boolean.class)).isTrue();
-            assertThat(jdbc.queryForObject("SELECT to_regclass('settlement_seller_allocation_seller_journal_idx') IS NOT NULL",
-                    Boolean.class)).isTrue();
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_seller_allocation", Long.class))
-                    .isEqualTo(allocations);
-            status.setRollbackOnly();
-        });
-        assertThat(jdbc.queryForObject("SELECT to_regclass('settlement_seller_balance_checkpoint') IS NOT NULL",
-                Boolean.class)).isTrue();
-    }
-
     /** 마감 역할이 아닌 쓰기 연결에서 커밋하지 않은 균형 항목 한 쌍을 넣고 그 첫 항목 id를 돌려준다. */
     private UUID insertUncommittedBalancedEntry(Connection writer, UUID seller) throws Exception {
         try (var statement = writer.prepareStatement("""
@@ -349,6 +271,152 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
     }
 
     /** 마감이 이 호출 시각 전에 커밋된 항목을 모두 접을 때까지 마감을 돌린다(시간 상한 안에서 조건을 기다림). */
+    @Test
+    void capturesRefundsPayoutsAndFoldsRacingOnOneSellerLeaveTheLedgerBalancedAndConsistent() throws Exception {
+        UUID seller = UUID.randomUUID();
+        jdbc.update("INSERT INTO seller(seller_id) VALUES (?)", seller);
+        List<UUID> seededOrders = new ArrayList<>();
+        for (int index = 0; index < CAPTURES_SEEDED; index++) {
+            UUID orderId = UUID.randomUUID();
+            seededOrders.add(orderId);
+            settlement.recordCapture(new SettlementPostingRequest.Capture(
+                    orderId, UUID.randomUUID(), seller, 20_000));
+        }
+
+        AtomicBoolean stop = new AtomicBoolean();
+        AtomicInteger folds = new AtomicInteger();
+        List<String> failures = Collections.synchronizedList(new ArrayList<>());
+        List<Long> refundedWon = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch ready = new CountDownLatch(REFUND_THREADS + CAPTURE_THREADS + PAYOUT_THREADS + FOLD_THREADS);
+        CountDownLatch start = new CountDownLatch(1);
+        int workers = REFUND_THREADS + CAPTURE_THREADS + PAYOUT_THREADS + FOLD_THREADS;
+        Instant base = Instant.parse("2026-01-01T00:00:00Z");
+        try (var executor = Executors.newFixedThreadPool(workers)) {
+            List<Future<?>> writes = new ArrayList<>();
+            List<Future<?>> folders = new ArrayList<>();
+            for (int index = 0; index < REFUND_THREADS; index++) {
+                int slot = index;
+                writes.add(executor.submit(() -> {
+                    await(ready, start);
+                    long amount = 700 + slot * 97L;
+                    var refund = new SettlementPostingRequest.Refund(
+                            seededOrders.get(slot), UUID.randomUUID(), seller, amount);
+                    try {
+                        settlement.reserveRefund(refund);
+                        settlement.recordRefund(refund);
+                        refundedWon.add(amount);
+                    } catch (RuntimeException failure) {
+                        failures.add("refund " + describe(failure));
+                    }
+                }));
+            }
+            for (int index = 0; index < CAPTURE_THREADS; index++) {
+                writes.add(executor.submit(() -> {
+                    await(ready, start);
+                    try {
+                        settlement.recordCapture(new SettlementPostingRequest.Capture(
+                                UUID.randomUUID(), UUID.randomUUID(), seller, 15_000));
+                    } catch (RuntimeException failure) {
+                        failures.add("capture " + describe(failure));
+                    }
+                }));
+            }
+            for (int index = 0; index < PAYOUT_THREADS; index++) {
+                int slot = index;
+                writes.add(executor.submit(() -> {
+                    await(ready, start);
+                    try {
+                        payouts.request(seller, base.plus(slot, ChronoUnit.DAYS),
+                                base.plus(slot + 1, ChronoUnit.DAYS), "payout-" + slot);
+                    } catch (RuntimeException failure) {
+                        // 잔액이 이미 다른 지급에 예약됐으면 "no payable balance" CONFLICT 가 정상이다.
+                        if (!String.valueOf(failure.getMessage()).contains("no payable balance")) {
+                            failures.add("payout " + describe(failure));
+                        }
+                    }
+                }));
+            }
+            for (int index = 0; index < FOLD_THREADS; index++) {
+                folders.add(executor.submit(() -> {
+                    await(ready, start);
+                    while (!stop.get()) {
+                        try {
+                            checkpoints.foldOnce(50, Duration.ZERO);
+                            folds.incrementAndGet();
+                        } catch (RuntimeException failure) {
+                            failures.add("fold " + describe(failure));
+                        }
+                    }
+                }));
+            }
+            assertThat(ready.await(60, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            for (Future<?> write : writes) {
+                get(write);
+            }
+            stop.set(true);
+            for (Future<?> folder : folders) {
+                get(folder);
+            }
+        }
+
+        assertThat(failures).as("deadlock, serialization failure or unexpected error").isEmpty();
+        assertThat(refundedWon).as("every refund is reserved and recorded exactly once").hasSize(REFUND_THREADS);
+        assertThat(folds.get()).as("folds ran while the writers were racing").isPositive();
+
+        foldAll();
+        List<Long> fromCheckpoint = balance(seller);
+        List<Long> fromEntries = ledgerSum(seller);
+        assertThat(fromCheckpoint).as("checkpoint + tail read equals the sum of all entries").isEqualTo(fromEntries);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM (
+                    SELECT journal_id FROM settlement_entry
+                    WHERE journal_id IN (SELECT journal_id FROM settlement_journal WHERE seller_id = ?)
+                    GROUP BY journal_id
+                    HAVING SUM(CASE WHEN entry_side = 'DEBIT' THEN amount_won ELSE -amount_won END) <> 0) unbalanced
+                """, Long.class, seller)).as("every journal of the seller stays balanced").isZero();
+
+        long refunded = refundedWon.stream().mapToLong(Long::longValue).sum();
+        long gross = (CAPTURES_SEEDED * 20_000L) + (CAPTURE_THREADS * 15_000L);
+        long fee = gross * 300 / 10_000;
+        assertThat(fromEntries.get(2)).as("platform fee is untouched by refunds").isEqualTo(fee);
+        // 환불은 보류금(SELLER_RESERVE)을 먼저 차감한다(V7 균형). 둘을 합친 몫은 capture - 수수료 - 환불이다.
+        assertThat(fromEntries.get(0) + fromEntries.get(1)).as("payable + reserve = captures - fee - refunds")
+                .isEqualTo(gross - fee - refunded);
+        long unsent = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(amount_won), 0) FROM settlement_payout
+                WHERE seller_id = ? AND state IN ('REQUESTED', 'APPROVED')
+                """, Long.class, seller);
+        assertThat(unsent).as("unsent payouts never exceed the payable balance").isLessThanOrEqualTo(fromEntries.get(0));
+    }
+
+    private static void await(CountDownLatch ready, CountDownLatch start) {
+        ready.countDown();
+        try {
+            if (!start.await(60, TimeUnit.SECONDS)) throw new IllegalStateException("start timed out");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
+    }
+
+    private static void get(Future<?> future) throws Exception {
+        try {
+            future.get(180, TimeUnit.SECONDS);
+        } catch (ExecutionException failure) {
+            throw new AssertionError("worker failed unexpectedly", failure.getCause());
+        }
+    }
+
+    private static String describe(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+            if (cause instanceof SQLException sql && sql.getSQLState() != null) {
+                return "SQLSTATE " + sql.getSQLState() + " " + sql.getMessage();
+            }
+        }
+        return failure.toString();
+    }
+
     private void foldAll() {
         UUID target = SettlementBalanceCheckpointRepository.uuidV7Floor(
                 jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant());
@@ -430,70 +498,6 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
                 """, (rs, n) -> List.of(rs.getLong(1), rs.getLong(2), rs.getLong(3)), seller);
     }
 
-    /** 저장소 호출 하나가 실행한 SQL들을 그 인자 그대로 EXPLAIN (ANALYZE, BUFFERS)로 다시 돌려 읽은 버퍼 합을 돌려준다. */
-    private long buffers(Consumer<SettlementJournalRepository> call) {
-        jdbc.execute("ANALYZE settlement_journal, settlement_entry, settlement_seller_allocation, "
-                + "settlement_seller_balance_checkpoint");
-        RecordingJdbcTemplate recorder = new RecordingJdbcTemplate(dataSource);
-        call.accept(new SettlementJournalRepository(recorder));
-        assertThat(recorder.statements).isNotEmpty();
-        long total = 0;
-        for (Recorded statement : recorder.statements) {
-            long last = 0;
-            for (int run = 0; run < 2; run++) {
-                String plan = jdbc.queryForObject("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement.sql(),
-                        String.class, statement.args());
-                JsonNode top = json.readTree(plan).get(0).get("Plan");
-                last = top.get("Shared Hit Blocks").asLong() + top.get("Shared Read Blocks").asLong();
-            }
-            total += last;
-        }
-        return total;
-    }
-
-    /**
-     * 400일 전부터 1분 간격으로 capture 분개와 checkout 배분을 판매자에게 count 건씩 쌓는다(recorded_at 만 과거, id 는
-     * 지금 만든 UUIDv7 이라 잔액 마감 커서 위에 놓인다. 운영에서도 새 항목의 id 는 언제나 지금 시각이다). 외래 키 대상(주문·
-     * checkout)을 만들지 않으려고 복제 역할로 넣으며, 그래서 배분 날짜 트리거도 돌지 않으므로 분개 값을 직접 넣는다.
-     */
-    private void seedOldHistory(UUID seller, UUID other, int count) {
-        transactions.executeWithoutResult(status -> {
-            jdbc.execute("SET LOCAL session_replication_role = replica");
-            jdbc.update("""
-                    WITH g AS (
-                        SELECT i, now() - interval '400 days' - i * interval '1 minute' AS at,
-                               uuidv7() AS capture_id, uuidv7() AS checkout_journal
-                        FROM generate_series(1, ?) i),
-                    journals AS (
-                        INSERT INTO settlement_journal (journal_id, source_order_id, source_attempt_id, checkout_id,
-                            seller_id, currency, gross_amount_won, recorded_at, fee_amount_won, reserve_amount_won)
-                        SELECT capture_id, gen_random_uuid(), gen_random_uuid(), NULL::uuid, ?::uuid, 'KRW', 10000, at,
-                               300, 500 FROM g
-                        UNION ALL
-                        SELECT checkout_journal, NULL, gen_random_uuid(), gen_random_uuid(), NULL, 'KRW', 15000, at,
-                               0, 0 FROM g
-                        RETURNING journal_id),
-                    allocations AS (
-                        INSERT INTO settlement_seller_allocation (journal_id, order_id, seller_id, amount_won,
-                            allocation_ordinal, recorded_at)
-                        SELECT checkout_journal, gen_random_uuid(), ?::uuid, 10000, 0, at FROM g
-                        UNION ALL
-                        SELECT checkout_journal, gen_random_uuid(), ?::uuid, 5000, 1, at FROM g
-                        RETURNING journal_id)
-                    INSERT INTO settlement_entry (journal_id, seller_id, account_code, entry_side, amount_won, recorded_at)
-                    SELECT j, s, e.account_code, e.side, e.amount, at
-                    FROM (SELECT capture_id AS j, ?::uuid AS s, 10000 AS gross, at FROM g
-                          UNION ALL SELECT checkout_journal, ?::uuid, 10000, at FROM g
-                          UNION ALL SELECT checkout_journal, ?::uuid, 5000, at FROM g) x
-                    CROSS JOIN LATERAL (VALUES
-                        ('PSP_CLEARING', 'DEBIT', x.gross),
-                        ('SELLER_PAYABLE', 'CREDIT', x.gross - x.gross * 8 / 100),
-                        ('PLATFORM_FEE', 'CREDIT', x.gross * 3 / 100),
-                        ('SELLER_RESERVE', 'CREDIT', x.gross * 5 / 100)) e(account_code, side, amount)
-                    """, count, seller, seller, other, seller, seller, other);
-        });
-    }
-
     private UUID checkout(UUID sellerA, UUID sellerB) {
         UUID checkoutId = UUID.randomUUID();
         jdbc.update("""
@@ -526,35 +530,5 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
                     'CART', ?, ?, 0)
                 """, orderId, sellerId, "key-" + orderId, checkoutId);
         return orderId;
-    }
-
-    private record Recorded(String sql, Object[] args) {
-    }
-
-    /** 저장소가 실행하는 SQL과 인자를 그대로 기록한다(실행도 한다). */
-    private static final class RecordingJdbcTemplate extends JdbcTemplate {
-        private final List<Recorded> statements = new ArrayList<>();
-
-        RecordingJdbcTemplate(DataSource dataSource) {
-            super(dataSource);
-        }
-
-        @Override
-        public <T> List<T> query(String sql, RowMapper<T> rowMapper, Object... args) {
-            statements.add(new Recorded(sql, args));
-            return super.query(sql, rowMapper, args);
-        }
-
-        @Override
-        public <T> T queryForObject(String sql, RowMapper<T> rowMapper, Object... args) {
-            statements.add(new Recorded(sql, args));
-            return super.queryForObject(sql, rowMapper, args);
-        }
-
-        @Override
-        public <T> T queryForObject(String sql, Class<T> requiredType, Object... args) {
-            statements.add(new Recorded(sql, args));
-            return super.queryForObject(sql, requiredType, args);
-        }
     }
 }

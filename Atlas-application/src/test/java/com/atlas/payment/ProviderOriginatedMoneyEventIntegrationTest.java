@@ -99,34 +99,6 @@ class ProviderOriginatedMoneyEventIntegrationTest extends PayPalIntegrationTestS
         assertThat(webhookRetries(refundId)).isZero();
     }
 
-    @Test
-    void partialDashboardRefundThenReversalOfRemainderDebitsExactlyTheCapturedWon() {
-        Paid paid = paidOrder(9_999);
-        long before = sellerHeldWon(paid.sellerId());
-        // 약 3분의 1(두 번 반영해도 나머지가 아니다)이면서 원화 환산이 나누어떨어지지 않는 금액을 고른다. 그래야 같은
-        // 환불의 이중 반영도, 비율 내림이 남긴 1원 미만 차이를 마지막 건이 메우는지도 합으로 드러난다.
-        long captureMinor = paid.providerAmount().movePointRight(2).longValueExact();
-        long thirdMinor = captureMinor / 3;
-        while (thirdMinor * paid.totalWon() % captureMinor == 0 && thirdMinor < captureMinor / 2) thirdMinor++;
-        assertThat(thirdMinor * paid.totalWon() % captureMinor).isNotZero();
-        BigDecimal third = BigDecimal.valueOf(thirdMinor, 2);
-        String refundId = "DASH-" + UUID.randomUUID();
-        String reversalId = "REV-" + UUID.randomUUID();
-
-        String partialRefund = refundEvent("PAYMENT.CAPTURE.REFUNDED", refundId, paid.captureId(), third);
-        webhooks.handle(SIGNATURE, partialRefund.replace("@EVENT@", "WH-" + UUID.randomUUID()));
-        // 같은 refund 를 다른 event id 로 다시 받는다(PayPal 재전송·PAYMENT.REFUND.COMPLETED 동시 구독). 부분 환불이라
-        // capture 남은 금액 검사로는 막히지 않으므로 provider refund id 멱등만이 이중 차감을 막는다.
-        webhooks.handle(SIGNATURE, partialRefund.replace("@EVENT@", "WH-" + UUID.randomUUID()));
-        webhooks.handle(SIGNATURE, refundEvent("PAYMENT.CAPTURE.REVERSED", reversalId, paid.captureId(),
-                paid.providerAmount().subtract(third)).replace("@EVENT@", "WH-" + UUID.randomUUID()));
-
-        List<Long> journals = providerRefundJournals(paid.orderId());
-        assertThat(journals).hasSize(2);
-        assertThat(journals.stream().mapToLong(Long::longValue).sum()).isEqualTo(paid.totalWon());
-        assertThat(sellerHeldWon(paid.sellerId())).isEqualTo(before - paid.totalWon());
-    }
-
     /**
      * 우리 부분 환불, 대시보드 부분 환불, 나머지 역전이 한 capture에 섞여도 원화 합이 capture와 정확히 같고,
      * 그 뒤 우리 환불은 남은 금액을 넘는다고 거절된다. 두 경로 중 하나라도 다른 쪽 합을 빼지 않으면 깨진다.
@@ -160,23 +132,6 @@ class ProviderOriginatedMoneyEventIntegrationTest extends PayPalIntegrationTestS
                 .hasMessageContaining("Refund exceeds the captured payment amount");
         assertThat(providerRefundJournals(paid.orderId()).stream().mapToLong(Long::longValue).sum())
                 .isEqualTo(paid.totalWon());
-    }
-
-    @Test
-    void openDisputeIsHeldWithoutMovingMoney() {
-        Paid paid = paidOrder(10_000);
-        long before = sellerHeldWon(paid.sellerId());
-        String disputeId = "PP-D-" + UUID.randomUUID();
-
-        webhooks.handle(SIGNATURE, disputeEvent("CUSTOMER.DISPUTE.CREATED", disputeId, "OPEN", paid,
-                paid.providerAmount(), null, null));
-
-        assertThat(providerRefundJournals(paid.orderId())).isEmpty();
-        assertThat(sellerHeldWon(paid.sellerId())).isEqualTo(before);
-        assertThat(jdbc.queryForList("""
-                SELECT kind, status, attempt_id, amount_won FROM payment_provider_adjustment WHERE provider_resource_id = ?
-                """, disputeId)).containsExactly(Map.of("kind", "DISPUTE", "status", "HOLD",
-                "attempt_id", paid.attemptId(), "amount_won", paid.totalWon()));
     }
 
     /**

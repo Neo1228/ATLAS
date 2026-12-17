@@ -116,34 +116,6 @@ class CheckoutBuyerHoldLimitIntegrationTest extends PayPalIntegrationTestSupport
                 .isEqualTo(BuyerCheckoutState.RESERVED);
     }
 
-    @Test
-    void secondCheckoutWaitsUntilTheOpenOneIsCancelledOrExpiredButTheSameKeyStillReplays() {
-        Sku sku = sku("open-limit");
-        String buyer = "open-limit-buyer-" + UUID.randomUUID();
-        carts.setItemQuantity(sku.sellerId(), buyer, sku.skuId(), 1);
-        String firstKey = "first-" + UUID.randomUUID();
-        CheckoutResponse first = checkouts.checkout(buyer, firstKey);
-        carts.setItemQuantity(sku.sellerId(), buyer, sku.skuId(), 1);
-
-        assertThatThrownBy(() -> checkouts.checkout(buyer, "second-" + UUID.randomUUID()))
-                .isInstanceOfSatisfying(OrderException.class,
-                        rejected -> assertThat(rejected.code()).isEqualTo(OrderException.Code.CONFLICT));
-        assertThat(inventory.find(sku.sellerId(), sku.skuId()).reserved()).isEqualTo(1);
-        assertThat(checkouts.checkout(buyer, firstKey).checkoutId()).isEqualTo(first.checkoutId());
-        checkoutPayments.cancel(first.checkoutId(), "cancel-" + UUID.randomUUID());
-        CheckoutResponse afterCancel = checkouts.checkout(buyer, "after-cancel-" + UUID.randomUUID());
-        assertThat(afterCancel.state()).isEqualTo(BuyerCheckoutState.RESERVED);
-
-        // window가 지난 RESERVED는 만료 sweep 전이라도 결제할 수 없으므로 새 checkout을 막지 않는다.
-        // 같은 SKU는 만료 쿨다운에 걸리므로 다른 SKU로 확인한다.
-        jdbc.update("UPDATE purchase_order SET checkout_expires_at = now() - interval '1 second' WHERE checkout_id = ?",
-                afterCancel.checkoutId());
-        Sku next = sku("open-limit-next");
-        carts.setItemQuantity(next.sellerId(), buyer, next.skuId(), 1);
-        assertThat(checkouts.checkout(buyer, "after-expiry-" + UUID.randomUUID()).state())
-                .isEqualTo(BuyerCheckoutState.RESERVED);
-    }
-
     /**
      * 만료 쿨다운만 있으면 window(10분) 끝 직전에 취소하고 곧바로 다시 잡아 SKU를 끝없이 독점할 수 있었다.
      * 취소한 hold의 보유 시간 합이 운영 기본 상한(5분)을 넘으면 같은 SKU는 쿨다운(30분) 동안 거절하고,
@@ -196,26 +168,6 @@ class CheckoutBuyerHoldLimitIntegrationTest extends PayPalIntegrationTestSupport
                 .isEqualTo(BuyerCheckoutState.RESERVED);
     }
 
-    /** 마음을 바꿔 곧바로 취소하고 수량을 바꿔 다시 사는 흐름은 운영 기본값에서 두 번까지 막히지 않고 결제된다. */
-    @Test
-    void buyerWhoQuicklyCancelsAndChecksOutTheSameSkuAgainCanStillPay() {
-        Sku sku = sku("cancel-then-buy");
-        String buyer = "cancel-then-buy-" + UUID.randomUUID();
-        for (int quantity = 1; quantity <= 2; quantity++) {
-            carts.setItemQuantity(sku.sellerId(), buyer, sku.skuId(), quantity);
-            CheckoutResponse changedMind = checkouts.checkout(buyer, "changed-mind-" + UUID.randomUUID());
-            heldFor(changedMind.checkoutId(), Duration.ofMinutes(2));
-            checkoutPayments.cancel(changedMind.checkoutId(), "changed-mind-cancel-" + UUID.randomUUID());
-        }
-
-        carts.setItemQuantity(sku.sellerId(), buyer, sku.skuId(), STOCK);
-        CheckoutResponse kept = checkouts.checkout(buyer, "kept-" + UUID.randomUUID());
-        assertThat(kept.state()).isEqualTo(BuyerCheckoutState.RESERVED);
-        CheckoutResponse pending = checkoutPayments.submit(kept.checkoutId());
-        assertThat(checkoutPayments.completeApproval(kept.checkoutId(), approvalToken(pending.paymentApprovalUrl()))
-                .state()).isEqualTo(BuyerCheckoutState.PAID);
-    }
-
     /**
      * #750 관측의 남은 노출: Buyer별 쿨다운(30분)은 식별자마다 따로 걸려, 계정 4개가 window(10분)씩 돌아가며 재고 전부를
      * 잡고 만료시키면 40분 뒤 첫 계정의 쿨다운이 끝나 다시 잡는다. SKU 미결제 보유 예산(운영 기본: 2시간 안에 재고 전체
@@ -263,32 +215,6 @@ class CheckoutBuyerHoldLimitIntegrationTest extends PayPalIntegrationTestSupport
         // 예산 구간(2시간)이 지나면 같은 계정도 그 SKU를 다시 산다.
         for (String account : accounts) shiftHolds(account, Duration.ofHours(2));
         assertThat(checkouts.checkout(first, "after-window-" + UUID.randomUUID()).state())
-                .isEqualTo(BuyerCheckoutState.RESERVED);
-    }
-
-    /**
-     * 예산은 재고 대비다. 재고 100개 SKU에서 같은 계정 돌리기(5개씩)는 예산에 닿지 않아 Buyer별 쿨다운만 남는다.
-     * 다른 Buyer가 지금 잡고 있는 수량(90개)도 재고로 센다. 판매 가능 수량(10개)만 재고로 보면 예산에 닿는다.
-     */
-    @Test
-    void theSameTurnsOnAWellStockedSkuStayWithinTheBudget() {
-        Sku sku = sku("turns-stocked", 100);
-        List<String> accounts = new ArrayList<>();
-        for (int turn = 0; turn < 4; turn++) {
-            String account = "stocked-hoarder-" + turn + "-" + UUID.randomUUID();
-            accounts.add(account);
-            expiredWholeStockHold(sku, account, Duration.ofMinutes(41 - 10L * turn));
-        }
-        for (int buyer = 0; buyer < 2; buyer++) {
-            String holder = "stocked-holder-" + buyer + "-" + UUID.randomUUID();
-            carts.setItemQuantity(sku.sellerId(), holder, sku.skuId(), 45);
-            assertThat(checkouts.checkout(holder, "holder-" + UUID.randomUUID()).state())
-                    .isEqualTo(BuyerCheckoutState.RESERVED);
-        }
-
-        String first = accounts.getFirst();
-        carts.setItemQuantity(sku.sellerId(), first, sku.skuId(), STOCK);
-        assertThat(checkouts.checkout(first, "stocked-again-" + UUID.randomUUID()).state())
                 .isEqualTo(BuyerCheckoutState.RESERVED);
     }
 

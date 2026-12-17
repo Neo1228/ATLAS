@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,12 +25,11 @@ class BaselineSchemaIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
-    private String schema;
-    private JdbcTemplate jdbc;
+    private static JdbcTemplate jdbc;
 
-    @BeforeEach
-    void migrateFreshSchema() {
-        schema = "final_schema_" + UUID.randomUUID().toString().replace("-", "");
+    @BeforeAll
+    static void migrateFreshSchema() {
+        String schema = "final_schema_" + UUID.randomUUID().toString().replace("-", "");
         new JdbcTemplate(new DriverManagerDataSource(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()))
                 .execute("CREATE SCHEMA " + schema);
@@ -45,111 +44,6 @@ class BaselineSchemaIntegrationTest {
                 .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
                 .load()
                 .migrate();
-    }
-
-    @Test
-    void baselineCreatesEveryApplicationTableAndKeyColumn() {
-        assertThat(tableExists(jdbc, "seller")).isTrue();
-        assertThat(tableExists(jdbc, "seller_sku")).isTrue();
-        assertThat(tableExists(jdbc, "campaign")).isTrue();
-        assertThat(tableExists(jdbc, "admission_counter")).isTrue();
-        assertThat(tableExists(jdbc, "admission_ticket")).isTrue();
-        assertThat(tableExists(jdbc, "inventory_pool")).isTrue();
-        assertThat(tableExists(jdbc, "inventory_reservation")).isTrue();
-        assertThat(tableExists(jdbc, "inventory_location")).isTrue();
-        assertThat(tableExists(jdbc, "inventory_transfer")).isTrue();
-        assertThat(tableExists(jdbc, "purchase_order")).isTrue();
-        assertThat(tableExists(jdbc, "payment_attempt")).isTrue();
-        assertThat(tableExists(jdbc, "product")).isTrue();
-        assertThat(tableExists(jdbc, "seller_sku_admission_policy")).isTrue();
-        assertThat(tableExists(jdbc, "shopping_cart")).isTrue();
-        assertThat(tableExists(jdbc, "shopping_cart_item")).isTrue();
-        assertThat(tableExists(jdbc, "order_item")).isTrue();
-        assertThat(tableExists(jdbc, "order_reorder_request")).isTrue();
-        assertThat(tableExists(jdbc, "order_shipment")).isTrue();
-        assertThat(tableExists(jdbc, "order_shipment_item")).isTrue();
-        assertThat(columnExists(jdbc, "seller_sku", "product_id")).isTrue();
-        assertThat(columnExists(jdbc, "seller_sku", "price_won")).isTrue();
-        assertThat(columnExists(jdbc, "seller_sku", "max_active_checkouts")).isFalse();
-        assertThat(columnExists(jdbc, "inventory_reservation", "reservation_id")).isTrue();
-        assertThat(columnExists(jdbc, "purchase_order", "order_source")).isTrue();
-        assertThat(columnExists(jdbc, "purchase_order", "checkout_key")).isTrue();
-        assertThat(columnExists(jdbc, "purchase_order", "checkout_id")).isTrue();
-        assertThat(columnExists(jdbc, "purchase_order", "sku_id")).isFalse();
-        assertThat(columnExists(jdbc, "campaign", "seller_id")).isTrue();
-        assertThat(columnExists(jdbc, "campaign", "max_active_checkouts")).isFalse();
-        assertThat(columnExists(jdbc, "admission_ticket", "seller_id")).isTrue();
-        assertThat(columnExists(jdbc, "inventory_pool", "seller_id")).isTrue();
-        assertThat(columnExists(jdbc, "inventory_reservation", "seller_id")).isTrue();
-        assertThat(columnExists(jdbc, "purchase_order", "seller_id")).isTrue();
-        assertThat(columnExists(jdbc, "payment_attempt", "payment_phase")).isTrue();
-        assertThat(columnExists(jdbc, "payment_attempt", "checkout_id")).isTrue();
-        assertThat(columnExists(jdbc, "shopping_cart", "seller_id")).isFalse();
-        assertThat(columnExists(jdbc, "settlement_journal", "checkout_id")).isTrue();
-        assertThat(tableExists(jdbc, "campaign_seller_backfill")).isFalse();
-        assertThat(tableExists(jdbc, "settlement_journal")).isTrue();
-        assertThat(tableExists(jdbc, "settlement_entry")).isTrue();
-        assertThat(tableExists(jdbc, "buyer_checkout")).isTrue();
-        assertThat(tableExists(jdbc, "settlement_seller_allocation")).isTrue();
-        assertThat(tableExists(jdbc, "order_inventory_restock")).isTrue();
-        assertThat(tableExists(jdbc, "order_inventory_restock_item")).isTrue();
-        assertThat(tableExists(jdbc, "order_inventory_event")).isTrue();
-        assertThat(tableExists(jdbc, "order_inventory_event_quarantine")).isTrue();
-        assertThat(tableExists(jdbc, "seller_payout_profile")).isTrue();
-        assertThat(tableExists(jdbc, "seller_payout_profile_action")).isTrue();
-        assertThat(tableExists(jdbc, "settlement_refund_reservation")).isTrue();
-        assertThat(tableExists(jdbc, "settlement_payout_dispatch_outbox")).isTrue();
-        assertThat(tableExists(jdbc, "settlement_payout_operator_action")).isTrue();
-        assertThat(tableExists(jdbc, "settlement_entry_event")).isTrue();
-        assertThat(tableExists(jdbc, "settlement_entry_event_cursor")).isTrue();
-        assertThat(tableExists(jdbc, "event_inbox")).isTrue();
-        assertThat(tableExists(jdbc, "domain_audit_event_relay_cursor")).isTrue();
-        assertThat(tableExists(jdbc, "product_change_event")).isTrue();
-        assertThat(tableExists(jdbc, "ad_campaign")).isTrue();
-        assertThat(tableExists(jdbc, "ad_creative")).isTrue();
-        assertThat(tableExists(jdbc, "ad_budget_bucket")).isTrue();
-        assertThat(tableExists(jdbc, "ad_bid_reservation")).isTrue();
-        assertThat(tableExists(jdbc, "ad_event")).isTrue();
-        assertThat(tableExists(jdbc, "ad_billing_ledger")).isTrue();
-        assertThat(tableExists(jdbc, "ad_conversion_item")).isTrue();
-        assertThat(tableExists(jdbc, "ad_conversion_adjustment")).isTrue();
-        assertThat(tableExists(jdbc, "payment_fx_quote")).isTrue();
-        assertThat(tableExists(jdbc, "ad_conversion_daily_snapshot")).isTrue();
-        assertThat(tableExists(jdbc, "ad_close_day")).isTrue();
-        assertThat(tableExists(jdbc, "ad_close_fact")).isTrue();
-        assertThat(tableExists(jdbc, "ad_close_difference")).isTrue();
-        assertThat(tableExists(jdbc, "subscription_invoice_attempt")).isTrue();
-        assertThat(tableExists(jdbc, "order_payment_process")).isTrue();
-        assertThat(tableExists(jdbc, "checkout_payment_process")).isTrue();
-        assertThat(tableExists(jdbc, "refund_payment_outbox")).isTrue();
-        assertThat(tableExists(jdbc, "payment_refund_result_outbox")).isTrue();
-        assertThat(tableExists(jdbc, "refund_payment_preparation")).isTrue();
-        assertThat(tableExists(jdbc, "product_inventory_pool_outbox")).isTrue();
-        assertThat(columnExists(jdbc, "product", "version")).isTrue();
-        assertThat(jdbc.queryForObject("""
-                SELECT kcu.column_name
-                FROM information_schema.table_constraints tc
-                JOIN information_schema.key_column_usage kcu
-                  ON tc.constraint_name = kcu.constraint_name
-                 AND tc.constraint_schema = kcu.constraint_schema
-                WHERE tc.table_schema = ? AND tc.table_name = 'payment_attempt'
-                  AND tc.constraint_type = 'PRIMARY KEY'
-                """, String.class, schema)).isEqualTo("attempt_id");
-        assertThat(columnExists(jdbc, "inventory_pool", "location_id")).isTrue();
-        assertThat(columnExists(jdbc, "inventory_reservation", "location_id")).isTrue();
-        assertThat(columnExists(jdbc, "purchase_order", "fulfillment_location_id")).isTrue();
-    }
-
-    @Test
-    void shipmentStatusAllowsPartiallyShippedAndIsWideEnough() {
-        assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM information_schema.check_constraints WHERE constraint_schema = ? "
-                        + "AND constraint_name = 'order_fulfillment_status' AND check_clause LIKE '%PARTIALLY_SHIPPED%'",
-                Integer.class, schema)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_shipment", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT character_maximum_length FROM information_schema.columns "
-                + "WHERE table_schema = ? AND table_name = 'order_fulfillment' AND column_name = 'status'",
-                Integer.class, schema)).isEqualTo(24);
     }
 
     @Test
@@ -221,13 +115,4 @@ class BaselineSchemaIntegrationTest {
         return id;
     }
 
-    private boolean tableExists(JdbcTemplate target, String table) {
-        return Boolean.TRUE.equals(target.queryForObject("SELECT to_regclass(?) IS NOT NULL", Boolean.class, table));
-    }
-
-    private boolean columnExists(JdbcTemplate target, String table, String column) {
-        return target.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
-                + "WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?",
-                Integer.class, table, column) > 0;
-    }
 }

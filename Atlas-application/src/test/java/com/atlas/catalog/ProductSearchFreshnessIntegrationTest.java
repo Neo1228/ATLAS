@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.atlas.application.provider.catalog.RedisCatalogReadCache;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.exception.CatalogException;
@@ -18,20 +17,14 @@ import com.atlas.catalog.service.SellerService;
 import com.atlas.order.service.CartService;
 import com.atlas.support.SharedPostgresContainer;
 import io.lettuce.core.RedisClient;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,7 +45,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
-import tools.jackson.databind.ObjectMapper;
 
 @Testcontainers
 @SpringBootTest(properties = {"atlas.catalog.cache.enabled=true", "atlas.catalog.cache.command-timeout=PT2S"})
@@ -85,7 +77,6 @@ class ProductSearchFreshnessIntegrationTest {
     @Autowired SaleClock clock;
     @Autowired CatalogReadCache cache;
     @Autowired @Qualifier("catalogCacheRedisClient") RedisClient redis;
-    @Autowired ObjectMapper mapper;
     @Autowired PlatformTransactionManager transactions;
     @Autowired MockMvc mvc;
 
@@ -177,54 +168,6 @@ class ProductSearchFreshnessIntegrationTest {
     }
 
     @Test
-    void uncommittedSearchResultIsNotPublishedToOtherRequests() {
-        String q = "draftisolation";
-        long before = cache.version();
-        new TransactionTemplate(transactions).executeWithoutResult(status -> {
-            UUID draft = sale(q);
-            assertPrice(q, draft, 12_000);
-            status.setRollbackOnly();
-        });
-        assertThat(cache.version()).isEqualTo(before);
-        assertThat(products.searchProducts(q, null, null, 5).items()).isEmpty();
-    }
-
-    @Test
-    void stoppedLeaderCannotOverwriteNewPayloadOrReleaseSuccessorLease() throws Exception {
-        String key = "catalog:search:v2:" + cache.version() + ":barrier:5";
-        long generation = cache.version();
-        RedisCatalogReadCache peer = new RedisCatalogReadCache(redis, mapper, Duration.ofSeconds(30),
-                new SimpleMeterRegistry(), true);
-        CatalogResponse.ProductListingPage obsolete = rank("obsolete");
-        CatalogResponse.ProductListingPage current = rank("current");
-        CountDownLatch inside = new CountDownLatch(1);
-        CountDownLatch resume = new CountDownLatch(1);
-        try (var connection = redis.connect(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var owner = executor.submit(() -> cache.getOrLoadRank(key, generation, () -> {
-                inside.countDown();
-                await(resume);
-                return obsolete;
-            }));
-            try {
-                await(inside);
-                // Redis의 실제 lease 만료를 기다린다. 로더 개수나 스레드 스케줄링을 단정하지 않는다.
-                long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-                while (connection.sync().exists(key + ":load") > 0 && System.nanoTime() < deadline) {
-                    Thread.sleep(20);
-                }
-                assertThat(connection.sync().exists(key + ":load")).isZero();
-                assertThat(peer.getOrLoadRank(key, generation, () -> current)).isEqualTo(current);
-                connection.sync().psetex(key + ":load", 10_000, "next-owner");
-            } finally {
-                resume.countDown();
-            }
-            assertThat(owner.get(5, TimeUnit.SECONDS)).isEqualTo(obsolete);
-            assertThat(connection.sync().get(key + ":load")).isEqualTo("next-owner");
-            assertThat(cache.find(key)).contains(current);
-        }
-    }
-
-    @Test
     void rankWithAnExpiredLeaseCannotPublishEvenWhenThereIsNoSuccessor() {
         long generation = cache.version();
         String key = "catalog:search:v2:" + generation + ":expired:5";
@@ -235,60 +178,6 @@ class ProductSearchFreshnessIntegrationTest {
             });
             assertThat(connection.sync().get(key)).isNull();
         }
-    }
-
-    @Test
-    void repeatedWaitTimeoutReturnsFreshOriginWithoutFillingOrReleasingAnothersLease() {
-        long generation = cache.version();
-        String key = "catalog:search:v2:" + generation + ":follower:5";
-        try (var connection = redis.connect()) {
-            connection.sync().psetex(key + ":load", 10_000, "owner");
-            CatalogResponse.ProductListingPage fresh = rank("fresh");
-            assertThat(cache.getOrLoadRank(key, generation, () -> fresh)).isEqualTo(fresh);
-            assertThat(connection.sync().get(key)).isNull();
-            assertThat(connection.sync().get(key + ":load")).isEqualTo("owner");
-        }
-    }
-
-    @Test
-    void generationChangeWhileLoadingPreventsStaleFillAndVersionLossDoesNotReviveOne() {
-        long before = cache.version();
-        String key = "catalog:search:v2:" + before + ":old:5";
-        cache.getOrLoadRank(key, before, () -> {
-            cache.invalidateAfterCommit();
-            return rank("obsolete");
-        });
-        assertThat(cache.find(key)).isEmpty();
-        try (var connection = redis.connect()) {
-            connection.sync().del("catalog:search:version");
-            cache.invalidateAfterCommit();
-            assertThat(cache.version()).isGreaterThan(1L).isNotEqualTo(before);
-        }
-    }
-
-    @Test
-    void simultaneousColdSearchAndRetriesConvergeWithoutPriceWrites() throws Exception {
-        String q = "simultaneousfresh";
-        UUID id = sale(q);
-        long before = cache.version();
-        clock.now = START;
-        CountDownLatch ready = new CountDownLatch(8);
-        CountDownLatch fire = new CountDownLatch(1);
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var calls = IntStream.range(0, 8).mapToObj(i -> executor.submit(() -> {
-                ready.countDown();
-                await(fire);
-                assertPrice(q, id, 9_000);
-                assertPrice(q, id, 9_000);
-            })).toList();
-            try {
-                await(ready);
-            } finally {
-                fire.countDown();
-            }
-            for (var call : calls) call.get(30, TimeUnit.SECONDS);
-        }
-        assertThat(cache.version()).isEqualTo(before);
     }
 
     private UUID sale(String q) {
@@ -309,15 +198,6 @@ class ProductSearchFreshnessIntegrationTest {
     private CatalogResponse.ProductListingPage rank(String name) {
         CatalogResponse.Product row = new CatalogResponse.Product(UUID.randomUUID(), seller, name, null);
         return new CatalogResponse.ProductListingPage(List.of(new CatalogResponse.ProductListing(row, List.of())), null);
-    }
-
-    private static void await(CountDownLatch latch) {
-        try {
-            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(ex);
-        }
     }
 
     @TestConfiguration

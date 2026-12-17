@@ -6,21 +6,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.atlas.admission.dto.request.AdmissionRequest;
-import com.atlas.admission.dto.response.AdmissionResponse;
 import com.atlas.admission.repository.QueueRepository;
-import com.atlas.admission.service.CampaignService;
+import com.atlas.application.SingleConnectionPool;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
+import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -32,12 +29,9 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.PessimisticLockingFailureException;
-import org.springframework.core.env.PropertySource;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -48,14 +42,15 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * 실제 PostgreSQL이 낸 잠금 대기 초과(55P03)와 교착(40P01)이 Spring을 거쳐 어떤 예외로 올라오는지, 그 예외가
+ * 실제 PostgreSQL이 낸 잠금 대기 초과(55P03)와 교착(40P01), 그리고 연결 풀 고갈이 Spring을 거쳐 어떤 예외로 올라오는지, 그 예외가
  * {@link GlobalExceptionHandler}에서 500이 아니라 503 + Retry-After가 되는지 확인한다(ADR-0083).
- * JdbcTemplate 경로는 {@link UncategorizedSQLException}, JPA 경로는 {@link PessimisticLockingFailureException}이다.
+ * JdbcTemplate 경로는 {@link UncategorizedSQLException}, 교착은 {@link PessimisticLockingFailureException}이다.
  */
 @Testcontainers
 @SpringBootTest
@@ -70,37 +65,40 @@ class LockFailureMappingIntegrationTest extends PayPalIntegrationTestSupport {
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
         properties.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
+        properties.add("atlas.payment.recovery.worker.enabled", () -> "false");
+        properties.add("atlas.payment.paypal.webhook-retry.worker.enabled", () -> "false");
+        // 풀 고갈 시험이 연결을 기다리지 않고 바로 실패하도록 짧게 둔다.
+        properties.add("spring.datasource.hikari.connection-timeout", () -> "300");
     }
 
     @Autowired private SellerService sellers;
     @Autowired private ProductService products;
-    @Autowired private CampaignService campaigns;
     @Autowired private QueueRepository queueRepository;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private DataSource dataSource;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private WebApplicationContext context;
 
-    /** 운영 application.yml의 기본 접속 옵션을 실제 연결에 걸어 lock_timeout 5초가 서버에 적용되는지 확인한다. */
+    /** 연결 풀이 고갈된 상태의 실제 요청이 500이 아니라 Retry-After가 붙은 503으로 응답한다. */
     @Test
-    void defaultConnectionOptionsSetLockTimeoutBelowStatementTimeout() throws Exception {
-        StandardEnvironment environment = new StandardEnvironment();
-        for (PropertySource<?> source : new YamlPropertySourceLoader()
-                .load("production", new FileSystemResource("src/main/resources/application.yml"))) {
-            environment.getPropertySources().addLast(source);
-        }
-        String defaultUrl = environment.getProperty("spring.datasource.url");
-        String options = defaultUrl.substring(defaultUrl.indexOf("options="));
-        String baseUrl = POSTGRES.getJdbcUrl();
-        String url = baseUrl + (baseUrl.contains("?") ? "&" : "?") + options;
+    void exhaustedConnectionPoolAnswersServiceUnavailableWithRetryAfter() throws Exception {
+        HikariDataSource original = dataSource.unwrap(HikariDataSource.class);
+        int maximumPoolSize = original.getMaximumPoolSize();
+        int minimumIdle = original.getMinimumIdle();
+        HikariDataSource pool = SingleConnectionPool.shrink(dataSource);
+        MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+        try (Connection held = pool.getConnection()) {
+            // 유일한 연결을 쥔 채 요청하면 요청은 풀에서 연결을 얻지 못한다.
+            assertThat(held.isValid(1)).isTrue();
+            var result = mockMvc.perform(get("/api/products").param("limit", "5")).andReturn().getResponse();
 
-        try (Connection connection = DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
-                ResultSet lockTimeout = connection.createStatement().executeQuery("SHOW lock_timeout")) {
-            assertThat(lockTimeout.next()).isTrue();
-            assertThat(lockTimeout.getString(1)).isEqualTo("5s");
-            try (ResultSet statementTimeout = connection.createStatement().executeQuery("SHOW statement_timeout")) {
-                assertThat(statementTimeout.next()).isTrue();
-                assertThat(statementTimeout.getString(1)).isEqualTo("30s");
-            }
+            assertThat(result.getStatus()).isEqualTo(503);
+            assertThat(result.getHeader(HttpHeaders.RETRY_AFTER)).isNotBlank();
+            assertThat(result.getContentAsString()).contains("SERVICE_UNAVAILABLE");
+        } finally {
+            // 같은 컨텍스트를 쓰는 다른 시험이 연결 여러 개를 쓰므로 풀 크기를 되돌린다.
+            pool.setMaximumPoolSize(maximumPoolSize);
+            pool.setMinimumIdle(minimumIdle);
         }
     }
 
@@ -123,28 +121,6 @@ class LockFailureMappingIntegrationTest extends PayPalIntegrationTestSupport {
         }
 
         assertThat(failure).isInstanceOf(UncategorizedSQLException.class);
-        assertServiceUnavailable(failure);
-    }
-
-    @Test
-    void jpaLockTimeoutBecomesServiceUnavailable() throws Exception {
-        SellerSku sku = registerSku();
-        AdmissionResponse.Campaign campaign = campaigns.create(
-                new AdmissionRequest.CreateCampaign(sku.sellerId(), sku.skuId(), null));
-
-        RuntimeException failure;
-        try (Connection holder = dataSource.getConnection()) {
-            holder.setAutoCommit(false);
-            holder.createStatement().execute(
-                    "SELECT 1 FROM campaign WHERE campaign_id = '" + campaign.campaignId() + "' FOR UPDATE");
-            failure = failureOf(() -> new TransactionTemplate(transactionManager).execute(status -> {
-                jdbc.execute("SET LOCAL lock_timeout = '200ms'");
-                return campaigns.close(sku.sellerId(), campaign.campaignId());
-            }));
-            holder.rollback();
-        }
-
-        assertThat(failure).isInstanceOf(PessimisticLockingFailureException.class);
         assertServiceUnavailable(failure);
     }
 

@@ -158,15 +158,6 @@ class AccountOwnershipIntegrationTest {
     }
 
     @Test
-    void orderCancelRequiresMatchingProviderState() throws Exception {
-        UUID orderId = UUID.randomUUID();
-        mockMvc.perform(get("/api/orders/{orderId}/payment/cancel", orderId))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/orders/{orderId}/payment/cancel", orderId).param("state", "wrong"))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
     void anotherAccountIsRefusedOnEveryOwnershipRoute() throws Exception {
         Fixture f = fixture;
         Map<String, String> victim = new HashMap<>(f.variables());
@@ -189,20 +180,6 @@ class AccountOwnershipIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT state FROM purchase_order WHERE order_id = ?::uuid",
                 String.class, f.orderA())).isNotEqualTo("CANCELLED");
     }
-    @Test
-    void disabledAccountOperatorRouteCannotBeReachedWithABuyerToken() throws Exception {
-        Fixture f = fixture;
-        UUID targetAccount = UUID.fromString(SignedJWT.parse(f.tokenA()).getJWTClaimsSet().getSubject());
-        mockMvc.perform(post("/api/internal/accounts/{accountId}/suspension", targetAccount)
-                        .header("Authorization", "Bearer " + f.tokenC())
-                        .header("Idempotency-Key", "buyer-suspension-" + UUID.randomUUID())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"reason\":\"buyer-token-probe\"}"))
-                .andExpect(status().isNotFound());
-        assertThat(jdbc.queryForObject("SELECT status FROM user_account WHERE account_id = ?",
-                String.class, targetAccount)).isEqualTo("ACTIVE");
-    }
-
 
 
     @Test

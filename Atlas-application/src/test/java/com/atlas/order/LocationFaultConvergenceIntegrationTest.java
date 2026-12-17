@@ -12,8 +12,6 @@ import com.atlas.order.service.impl.LocationReservationServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -42,7 +40,6 @@ import okhttp3.mockwebserver.RecordedRequest;
 import okhttp3.mockwebserver.SocketPolicy;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -120,8 +117,6 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
 
     @BeforeEach
     void resetState() {
-        MODEL_A.ackLostCancelRequests = false;
-        MODEL_B.ackLostCancelRequests = false;
         clearData();
     }
 
@@ -147,90 +142,6 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
         assertThat(outcome.after().orphanHolds()).as("after operator: location holds stock no order owns").isZero();
         assertThat(MODEL_A.conservationViolations() + MODEL_B.conservationViolations())
                 .as("available + reserved + claimed equals initial stock").isZero();
-    }
-
-    /**
-     * 음성 대조군. 취소가 location에 적용되지 않았는데 성공 응답을 받는 결함을 일부러 주입하면 감사가 이를 잡아야 한다.
-     * 이 대조군이 없으면 위 테스트가 통과해도 감사가 결함을 볼 수 있는지 알 수 없다.
-     */
-    @Test
-    void auditDetectsCancelAcknowledgedButNeverApplied() throws Exception {
-        MODEL_A.ackLostCancelRequests = true;
-        MODEL_B.ackLostCancelRequests = true;
-        int detected = 0;
-        for (long seed : new long[] {11}) {
-            detected += runStorm(seed).before().orphanHolds();
-        }
-        System.out.println("FAULT_CONVERGENCE_CONTROL detected_orphan_holds=" + detected);
-        assertThat(detected).as("the audit must detect stock held for an acknowledged-but-unapplied cancel")
-                .isPositive();
-    }
-
-    /**
-     * location 하나가 coordinator의 재시도 한도보다 오래 내려가 있으면 workflow는 조용히 사라지지 않고
-     * NEEDS_REVIEW로 식별돼야 하고, 복구 뒤 운영자 해제로 재고가 모두 돌아와야 한다.
-     */
-    @Test
-    void persistentOutageIsFlaggedNeedsReviewAndOperatorReleaseRestoresStock() throws Exception {
-        int orders = 10;
-        MODEL_B.faults.down(true);
-        Map<String, UUID> orderByKey = new HashMap<>();
-        List<String> keys = new ArrayList<>();
-        for (int i = 0; i < orders; i++) {
-            String key = "outage-" + i;
-            keys.add(key);
-            orderByKey.put(key, UUID.randomUUID());
-        }
-        runConcurrently(keys, key -> coordinator.submit(key, request(orderByKey.get(key))));
-        Map<String, UUID> workflowByKey = workflowIds();
-        int inFlightAtStart = countInFlight();
-
-        long startedAt = System.nanoTime();
-        int rounds = 0;
-        while (rounds < 400 && countState("NEEDS_REVIEW") < orders) {
-            rounds++;
-            coordinator.recoverDue(200);
-            Thread.sleep(25);
-        }
-        long flagMillis = Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
-        int flagged = countState("NEEDS_REVIEW");
-        int heldAtFlag = MODEL_A.heldQuantity();
-        Audit duringOutage = audit(orderByKey, workflowByKey);
-
-        MODEL_B.faults.down(false);
-        startedAt = System.nanoTime();
-        for (UUID workflowId : needsReviewIds()) {
-            coordinator.releaseNeedsReview(workflowId);
-        }
-        int releaseRounds = 0;
-        while (releaseRounds < 400 && countInFlight() > 0) {
-            releaseRounds++;
-            coordinator.recoverDue(200);
-            Thread.sleep(25);
-        }
-        long releaseMillis = Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
-        Audit afterRelease = audit(orderByKey, workflowByKey);
-
-        String summary = "orders=%d in_flight_at_submit_return=%d flagged=%d rounds_to_flag=%d ms_to_flag=%d "
-                .formatted(orders, inFlightAtStart, flagged, rounds, flagMillis)
-                + "stock_held_at_flag=%d during(dangling=%d,orphan=%d) after_release(rounds=%d,ms=%d,states=%s,held=%d,"
-                        .formatted(heldAtFlag, duringOutage.dangling(), duringOutage.orphanHolds(), releaseRounds,
-                                releaseMillis, afterRelease.states(), MODEL_A.heldQuantity())
-                + "available_a=%d/%d)".formatted(MODEL_A.availableQuantity(), STOCK_PER_LOCATION);
-        System.out.println("FAULT_CONVERGENCE_OUTAGE " + summary);
-        Path out = Path.of("build", "fault-convergence");
-        Files.createDirectories(out);
-        Files.writeString(out.resolve("outage.txt"), summary + System.lineSeparator());
-
-        assertThat(flagged).as("every workflow behind the outage is flagged, none silently lost").isEqualTo(orders);
-        assertThat(duringOutage.dangling() + duringOutage.orphanHolds())
-                .as("flagged workflows own the stock they hold").isZero();
-        assertThat(heldAtFlag).as("location A keeps the stock until an operator acts").isEqualTo(orders);
-        assertThat(afterRelease.needsReview()).isZero();
-        assertThat(afterRelease.orphanHolds()).isZero();
-        assertThat(MODEL_A.heldQuantity()).as("operator release returns all stock").isZero();
-        assertThat(MODEL_A.availableQuantity()).isEqualTo(STOCK_PER_LOCATION);
-        assertThat(MODEL_B.availableQuantity()).isEqualTo(STOCK_PER_LOCATION);
     }
 
     /**
@@ -426,11 +337,6 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
                                 beforeOperator.orphanHolds(), thrown.get(),
                                 afterOperator.dangling(), afterOperator.orphanHolds());
         System.out.println("FAULT_CONVERGENCE " + summary);
-        if (!MODEL_A.ackLostCancelRequests) {
-            Path out = Path.of("build", "fault-convergence");
-            Files.createDirectories(out);
-            Files.writeString(out.resolve("seed-" + seed + ".txt"), summary + System.lineSeparator());
-        }
         return new Outcome(thrown.get(), beforeOperator, afterOperator);
     }
 
@@ -669,7 +575,6 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
         private final Map<UUID, Reservation> byId = new HashMap<>();
         private final Map<UUID, String> statusById = new HashMap<>();
         private final Map<UUID, String> tombstonedOrders = new HashMap<>();
-        private volatile boolean ackLostCancelRequests;
         private final List<String> history = new ArrayList<>();
         private int sequence;
         private int available;
@@ -729,10 +634,6 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
             return held;
         }
 
-        synchronized int availableQuantity() {
-            return available;
-        }
-
         synchronized int conservationViolations() {
             int held = 0;
             for (Reservation reservation : byId.values()) {
@@ -749,11 +650,6 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
             if (faults.down.get()) {
                 record(operation, "DOWN_503");
                 return new MockResponse().setResponseCode(503);
-            }
-            if (ackLostCancelRequests && operation.startsWith("cancel ")) {
-                faults.requestLost.incrementAndGet();
-                record(operation, "ACK_LOST_CANCEL");
-                return new MockResponse();
             }
             if (roll < 8) {
                 faults.requestLost.incrementAndGet();

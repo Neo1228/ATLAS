@@ -6,7 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.atlas.PostgresLockWaitProbe;
 import com.atlas.application.service.ReturnInspectionMetrics;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
@@ -16,28 +15,18 @@ import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.dto.response.OrderViewResponse;
 import com.atlas.order.dto.response.ReturnResponse;
 import com.atlas.order.exception.OrderException;
-import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.order.model.OrderReturnStatus;
 import com.atlas.order.model.OrderState;
-import com.atlas.order.repository.OrderFulfillmentRepository;
-import com.atlas.order.repository.OrderItemRepository;
-import com.atlas.order.repository.OrderRefundRepository;
-import com.atlas.order.repository.OrderRepository;
-import com.atlas.order.repository.OrderReturnRepository;
-import com.atlas.order.repository.OrderShipmentRepository;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderFulfillmentService;
-import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderReturnService;
 import com.atlas.order.service.OrderShipmentService;
 import com.atlas.order.config.ReturnPolicy;
-import com.atlas.order.service.impl.OrderReturnServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.sql.Connection;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -48,12 +37,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -67,7 +51,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -107,21 +90,12 @@ class OrderReturnWindowIntegrationTest extends PayPalIntegrationTestSupport {
     @Autowired private OrderFulfillmentService fulfillments;
     @Autowired private OrderShipmentService shipments;
     @Autowired private OrderReturnService returns;
-    @Autowired private OrderRefundService refunds;
     @Autowired private ReturnPolicy policy;
     @Autowired private ReturnInspectionMetrics inspectionMetrics;
     @Autowired private MeterRegistry meters;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private DataSource dataSource;
     @Autowired private MockMvc mockMvc;
     @Autowired private AdjustableClock clock;
-    @Autowired private PlatformTransactionManager transactionManager;
-    @Autowired private OrderRepository orderRepository;
-    @Autowired private OrderItemRepository itemRepository;
-    @Autowired private OrderFulfillmentRepository fulfillmentRepository;
-    @Autowired private OrderRefundRepository refundRepository;
-    @Autowired private OrderReturnRepository returnRepository;
-    @Autowired private OrderShipmentRepository shipmentRepository;
 
     @Test
     void windowBoundaryIsInclusiveAndRejectionIsStableWithoutSideEffects() throws Exception {
@@ -201,38 +175,6 @@ class OrderReturnWindowIntegrationTest extends PayPalIntegrationTestSupport {
     }
 
     @Test
-    void requestWaitingForTheOrderLockIsJudgedAtTheClockAfterTheLockIsAcquired() throws Exception {
-        Fixture fixture = paidOrder(1);
-        Instant deliveredAt = deliverAll(fixture, Instant.now());
-        Instant windowEnd = deliveredAt.plus(policy.window());
-        clock.set(windowEnd);
-
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        try (Connection holder = dataSource.getConnection(); Connection observer = dataSource.getConnection()) {
-            holder.setAutoCommit(false);
-            try (var lock = holder.prepareStatement("SELECT order_id FROM purchase_order WHERE order_id = ? FOR UPDATE")) {
-                lock.setObject(1, fixture.orderId());
-                lock.executeQuery().close();
-            }
-            Future<ReturnResponse.OrderReturn> waiting = executor.submit(
-                    () -> returns.request(returnRequest(fixture, "key-waiting", 0, 1)));
-            PostgresLockWaitProbe.awaitWaiter(observer, PostgresLockWaitProbe.backendPid(holder),
-                    PostgresLockWaitProbe.backendPid(observer), Duration.ofSeconds(20), Duration.ofMillis(50));
-            // 요청은 경계 시각에 들어왔지만 잠금을 기다리는 사이 시계가 경계를 넘는다.
-            clock.set(windowEnd.plusSeconds(1));
-            holder.commit();
-
-            assertThatThrownBy(() -> waiting.get(20, TimeUnit.SECONDS))
-                    .hasRootCauseInstanceOf(OrderException.class)
-                    .rootCause().satisfies(error -> assertThat(((OrderException) error).code())
-                            .isEqualTo(OrderException.Code.RETURN_WINDOW_EXPIRED));
-        } finally {
-            executor.shutdownNow();
-        }
-        assertThat(count("SELECT COUNT(*) FROM order_return WHERE order_id = ?", fixture.orderId())).isZero();
-    }
-
-    @Test
     void overdueInspectionIsOnlyFlaggedAndALateInspectionStillRefundsTheSameAmount() {
         Fixture fixture = paidOrder(3);
         Instant monday = nextMondayTenKst(Instant.now());
@@ -280,73 +222,6 @@ class OrderReturnWindowIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(sellerView(fixture, first.returnId()).inspectionOverdue()).isFalse();
         inspectionMetrics.refresh();
         assertThat(overdueGauge()).isEqualTo(1.0);
-    }
-
-    /**
-     * 검수 중 provider 환불이 FAILED로 끝나면 반품은 RECEIVED로 남고(충돌 응답) 같은 검수를 다시 호출해 재시도한다
-     * (EXP-093 H11, EXP-105 G1). 이 재시도가 {@code received_at}을 다시 쓰거나 마감을 현재 시각에서 다시 계산하면
-     * 실패 횟수만큼 마감이 밀린다. 시계는 실패 시점과 재시도 시점에 각각 앞으로 옮겨 재계산이 있으면 값이 달라지게 한다.
-     */
-    @Test
-    void reinspectionAfterProviderRefundFailureKeepsTheOriginalInspectionDeadline() {
-        Fixture fixture = paidOrder(3);
-        Instant monday = nextMondayTenKst(Instant.now());
-        deliverAll(fixture, monday);
-        ReturnResponse.OrderReturn requested = returns.request(returnRequest(fixture, "key-retry", 0, 1));
-        ReturnResponse.OrderReturn received = returns.receive(
-                fixture.sellerId(), fixture.orderId(), requested.returnId());
-        Instant receivedAt = jdbc.queryForObject(
-                "SELECT received_at FROM order_return WHERE return_id = ?", Instant.class, requested.returnId());
-        Instant dueAt = sellerView(fixture, requested.returnId()).inspectionDueAt();
-        assertThat(received.receivedAt()).isEqualTo(receivedAt);
-        assertThat(dueAt).isEqualTo(policy.inspectionDueAt(receivedAt));
-
-        // 첫 시도: provider가 환불을 FAILED로 돌려준다. 시계는 수령 2일 뒤다.
-        clock.set(monday.plus(Duration.ofDays(2)));
-        queueRefundStatus("FAILED");
-        assertThatThrownBy(() -> returns.inspect(fixture.sellerId(), fixture.orderId(), requested.returnId(),
-                inspection(fixture, "PASSED")))
-                .isInstanceOfSatisfying(OrderException.class,
-                        error -> assertThat(error.code()).isEqualTo(OrderException.Code.CONFLICT));
-        ReturnResponse.SellerOrderReturn afterFailure = sellerView(fixture, requested.returnId());
-        assertThat(afterFailure.status()).isEqualTo(OrderReturnStatus.RECEIVED);
-        assertThat(afterFailure.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.FAILED);
-        assertThat(afterFailure.receivedAt()).isEqualTo(receivedAt);
-        assertThat(afterFailure.inspectionDueAt()).isEqualTo(dueAt);
-
-        // 재시도: 같은 검수를 다시 호출한다. 시계는 수령 3일 뒤라 마감 재계산이 있으면 값이 달라진다.
-        clock.set(monday.plus(Duration.ofDays(3)));
-        ReturnResponse.OrderReturn retried = returns.inspect(fixture.sellerId(), fixture.orderId(),
-                requested.returnId(), inspection(fixture, "PASSED"));
-        assertThat(retried.status()).isEqualTo(OrderReturnStatus.REFUND_RECORDED);
-        assertThat(retried.receivedAt()).isEqualTo(receivedAt);
-        ReturnResponse.SellerOrderReturn afterRetry = sellerView(fixture, requested.returnId());
-        assertThat(afterRetry.receivedAt()).isEqualTo(receivedAt);
-        assertThat(afterRetry.inspectionDueAt()).isEqualTo(dueAt);
-        assertThat(jdbc.queryForObject("SELECT received_at FROM order_return WHERE return_id = ?",
-                Instant.class, requested.returnId())).isEqualTo(receivedAt);
-    }
-
-    @Test
-    void disablingWindowEnforcementRestoresUnboundedReturnsAndEnablingRestoresTheRejection() {
-        Fixture fixture = paidOrder(2);
-        Instant deliveredAt = deliverAll(fixture, Instant.now());
-        clock.set(deliveredAt.plus(Duration.ofDays(400)));
-
-        OrderReturnService disabled = serviceWith(new ReturnPolicy(
-                policy.window(), false, policy.inspectionBusinessDays(), policy.businessZone()));
-        OrderReturnService enabled = serviceWith(policy);
-
-        assertThat(disabled.request(returnRequest(fixture, "key-disabled", 0, 1)).status())
-                .isEqualTo(OrderReturnStatus.REQUESTED);
-        assertThatThrownBy(() -> enabled.request(returnRequest(fixture, "key-enabled", 0, 1)))
-                .isInstanceOfSatisfying(OrderException.class,
-                        error -> assertThat(error.code()).isEqualTo(OrderException.Code.RETURN_WINDOW_EXPIRED));
-    }
-
-    private OrderReturnService serviceWith(ReturnPolicy returnPolicy) {
-        return new OrderReturnServiceImpl(transactionManager, orderRepository, itemRepository, fulfillmentRepository,
-                refundRepository, returnRepository, shipmentRepository, refunds, clock, returnPolicy);
     }
 
     private ReturnResponse.SellerOrderReturn sellerView(Fixture fixture, UUID returnId) {

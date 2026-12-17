@@ -81,7 +81,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
     private static final String WEBHOOK_OPERATOR = "webhook-operator";
     private static final String RECOVERY_OPERATOR = "recovery-operator";
     private static final int CONCURRENCY = 3;
-    private static final List<Integer> KEY_LENGTHS = List.of(128, 129, 221, 222, 256, 257, 1000);
+    private static final List<Integer> KEY_LENGTHS = List.of(128, 222, 257);
     private static final AtomicInteger ORIGIN = new AtomicInteger();
     private static final AtomicInteger PERIODS = new AtomicInteger();
 

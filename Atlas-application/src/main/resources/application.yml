@@ -343,8 +343,6 @@ atlas:
         max-poll-records: ${ATLAS_REFUND_OUTBOX_CONSUMER_MAX_POLL_RECORDS:10}
         max-attempts: ${ATLAS_REFUND_OUTBOX_CONSUMER_MAX_ATTEMPTS:3}
     payment-process:
-      # P2 rollout switch. true면 환불 결과 적용을 도메인별 local transaction 단계로 나눈다.
-      enabled: ${ATLAS_REFUND_PAYMENT_PROCESS_ENABLED:true}
       lease-duration: ${ATLAS_REFUND_PAYMENT_PROCESS_LEASE_DURATION:PT30S}
       max-attempts: ${ATLAS_REFUND_PAYMENT_PROCESS_MAX_ATTEMPTS:8}
       retry-base: ${ATLAS_REFUND_PAYMENT_PROCESS_RETRY_BASE:PT1S}
@@ -356,8 +354,6 @@ atlas:
     expiry-sweep-time-budget: ${ATLAS_ORDERS_EXPIRY_SWEEP_TIME_BUDGET:PT2S}
   checkout:
     payment-process:
-      # P2 rollout switch. true면 로컬 checkout 결제 결과 적용을 도메인별 local transaction 단계로 나눈다.
-      enabled: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_ENABLED:true}
       lease-duration: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_LEASE_DURATION:PT30S}
       max-attempts: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_MAX_ATTEMPTS:8}
       retry-base: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_RETRY_BASE:PT1S}
@@ -365,9 +361,6 @@ atlas:
       batch-size: ${ATLAS_CHECKOUT_PAYMENT_PROCESS_BATCH_SIZE:50}
   order:
     payment-process:
-      # P2 rollout switch. true면 결제 결과 적용을 도메인별 local transaction 단계로 나눈다.
-      # false는 기존 단일 transaction 경로로 되돌리는 rollback 스위치다.
-      enabled: ${ATLAS_ORDER_PAYMENT_PROCESS_ENABLED:true}
       lease-duration: ${ATLAS_ORDER_PAYMENT_PROCESS_LEASE_DURATION:PT30S}
       max-attempts: ${ATLAS_ORDER_PAYMENT_PROCESS_MAX_ATTEMPTS:8}
       retry-base: ${ATLAS_ORDER_PAYMENT_PROCESS_RETRY_BASE:PT1S}

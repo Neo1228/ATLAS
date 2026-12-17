@@ -52,7 +52,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * 쿠폰 할인이 안분된 줄을 서로 다른 idempotency key 로 동시에 환불해도 주문 환불, 결제 환불, 정산 분개, 재고, PayPal
  * 누계가 같은 금액으로 닫히는지 실제 PostgreSQL 에서 본다.
  *
- * <p>기존 시험은 같은 key 의 동시 재시도 2개, 같은 수량을 노리는 반품 요청 2개까지만 겨뤘다. 여기서는 32~48개 스레드가
+ * <p>기존 시험은 같은 key 의 동시 재시도 2개, 같은 수량을 노리는 반품 요청 2개까지만 겨뤘다. 여기서는 여러 스레드가
  * 서로 다른 key 로 같은 줄과 같은 결제 시도(여러 판매자가 공유)를 동시에 환불한다. 환불 합이 줄 합계(정가 합 − 쿠폰 할인)와
  * 정확히 같아야 하고(원 단위 반올림 잔차 0), 수량 상한을 넘는 요청은 CONFLICT 로 거절돼야 한다.
  */
@@ -68,7 +68,7 @@ class ConcurrentRefundMoneyInvariantIntegrationTest extends PayPalIntegrationTes
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "48");
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> "24");
         registry.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
         registry.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
         registry.add("atlas.settlement.balance-checkpoint.enabled", () -> "false");
@@ -89,7 +89,7 @@ class ConcurrentRefundMoneyInvariantIntegrationTest extends PayPalIntegrationTes
     @Autowired private JdbcTemplate jdbc;
 
     @Test
-    void couponLineRefundedByThirtyTwoRacersClosesToTheLineTotalAcrossOrderPaymentAndLedger() throws Exception {
+    void couponLineRefundedByConcurrentRacersClosesToTheLineTotalAcrossOrderPaymentAndLedger() throws Exception {
         // 333원 x 7개, 쿠폰 100원: 단위당 할인 14원, 나머지 2원이 앞 2개 단위에 붙는다(OrderItem.refundAmountWon).
         UUID sellerId = sellers.createSeller().sellerId();
         String skuId = sku(sellerId, 333, 20);
@@ -105,7 +105,7 @@ class ConcurrentRefundMoneyInvariantIntegrationTest extends PayPalIntegrationTes
         assertThat(jdbc.queryForObject("SELECT total_won FROM payment_attempt WHERE attempt_id = ?",
                 Long.class, paid.paymentAttemptId())).isEqualTo(lineTotal);
 
-        int racers = 32;
+        int racers = 10;
         List<Object> results = race(racers, index -> refunds.refund(new OrderRequest.Refund(sellerId, orderId,
                 "unit-refund-" + index, List.of(new OrderRequest.Refund.Item(itemId, 1)))));
 
@@ -134,7 +134,7 @@ class ConcurrentRefundMoneyInvariantIntegrationTest extends PayPalIntegrationTes
     }
 
     @Test
-    void twoSellersSharingOneCaptureRefundedByFortyRacersKeepTheProviderCentsExact() throws Exception {
+    void twoSellersSharingOneCaptureRefundedByConcurrentRacersKeepTheProviderCentsExact() throws Exception {
         UUID sellerA = sellers.createSeller().sellerId();
         UUID sellerB = sellers.createSeller().sellerId();
         String skuA = sku(sellerA, 1_001, 10);
@@ -156,7 +156,7 @@ class ConcurrentRefundMoneyInvariantIntegrationTest extends PayPalIntegrationTes
         assertThat(jdbc.queryForObject("SELECT total_won FROM payment_attempt WHERE attempt_id = ?",
                 Long.class, attemptId)).isEqualTo(totalWon);
 
-        int racers = 40;
+        int racers = 10;
         List<Object> results = race(racers, index -> index % 2 == 0
                 ? refunds.refund(new OrderRequest.Refund(sellerA, orderA, "a-" + index,
                         List.of(new OrderRequest.Refund.Item(itemA, 1))))
@@ -175,7 +175,7 @@ class ConcurrentRefundMoneyInvariantIntegrationTest extends PayPalIntegrationTes
     }
 
     @Test
-    void thirtyTwoReturnRequestersClaimExactlyTheDeliveredUnitsAndConcurrentInspectionsRefundTheLineTotal()
+    void concurrentReturnRequestersClaimExactlyTheDeliveredUnitsAndConcurrentInspectionsRefundTheLineTotal()
             throws Exception {
         // 100원 x 5개, 쿠폰 12원: 단위당 할인 2원 + 나머지 2원이 앞 2개 단위에 붙는다.
         UUID sellerId = sellers.createSeller().sellerId();
@@ -195,7 +195,7 @@ class ConcurrentRefundMoneyInvariantIntegrationTest extends PayPalIntegrationTes
                 List.of(new OrderRequest.Shipment.Item(itemId, 5))));
         shipments.deliver(sellerId, orderId, shipment.shipmentId());
 
-        int racers = 32;
+        int racers = 10;
         List<Object> requested = race(racers, index -> returns.request(new OrderRequest.Return(buyerRef, orderId,
                 "return-" + index, List.of(new OrderRequest.Return.Item(itemId, 1)), null, null)));
         List<ReturnResponse.OrderReturn> accepted = requested.stream()

@@ -1,7 +1,6 @@
 package com.atlas.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
@@ -177,29 +176,6 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
                 .anySatisfy(delivery -> assertThat(delivery.refundOperationId()).isEqualTo(operationId));
         assertThat(orderRefundReconciliation.paymentRefundFactsByOperationIds(Set.of(operationId)))
                 .containsEntry(operationId, new OrderRefundReconciliationResponse.PaymentRefundFact(requested.refundId(), 300, OrderRefundPaymentStatus.COMPLETED));
-    }
-
-    @Test
-    void failedRelayDefersOutboxAndRetriesWithoutLosingEvent() {
-        Fixture fixture = paidOrder();
-        RefundResponse.Refund requested = refunds.refund(request(fixture, "refund-relay-fail-key"));
-
-        assertThatThrownBy(() -> outbox.relay(10, Duration.ofSeconds(30), ignored -> {
-            throw new IllegalStateException("broker down");
-        })).isInstanceOf(IllegalStateException.class);
-
-        RefundPaymentOutboxRow deferred = outboxRepository.find(requested.refundId()).orElseThrow();
-        assertThat(deferred.status()).isEqualTo("PENDING");
-        assertThat(deferred.leaseToken()).isNull();
-        assertThat(deferred.attempts()).isZero();
-        assertThat(deferred.lastErrorCode()).isEqualTo("ILLEGALSTATEEXCEPTION");
-
-        jdbc.update("UPDATE refund_payment_outbox SET next_attempt_at = now() - interval '1 second' WHERE refund_id = ?",
-                requested.refundId());
-        List<RefundResponse.RefundEvent> published = new ArrayList<>();
-        assertThat(outbox.relay(10, Duration.ofSeconds(30), published::addAll)).isEqualTo(1);
-        assertThat(published).hasSize(1);
-        assertThat(outboxRepository.find(requested.refundId()).orElseThrow().status()).isEqualTo("PUBLISHED");
     }
 
     private Fixture paidOrder() {

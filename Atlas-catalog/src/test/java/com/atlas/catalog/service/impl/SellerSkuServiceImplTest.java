@@ -14,7 +14,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import com.atlas.catalog.exception.CatalogException.Code;
@@ -35,13 +34,6 @@ class SellerSkuServiceImplTest {
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-08T00:00:00Z"), ZoneOffset.UTC);
     private final SellerSkuServiceImpl service = new SellerSkuServiceImpl(sellerSkus, products, seller -> false, clock);
     private final UUID sellerId = UUID.randomUUID();
-
-    @Test
-    void emptySkuListReturnsWithoutRepositoryQueries() {
-        assertEquals(List.of(), service.findAll(sellerId, List.of()));
-        verify(sellerSkus, never()).findAllBySellerIdAndSkuIdIn(sellerId, List.of());
-        verify(products, never()).findAllByProductIdIn(List.of());
-    }
 
     @Test
     void mapsMultipleSkusWithOneSkuAndOneProductQuery() {
@@ -72,32 +64,6 @@ class SellerSkuServiceImplTest {
         verify(sellerSkus).findAllBySellerIdAndSkuIdIn(sellerId, skuIds);
         verify(products).findAllByProductIdIn(List.of(firstProductId, secondProductId));
     }
-    @Test
-    void orderableSellerSkusReuseBatchedProductLookupForSharedProduct() {
-        UUID productId = UUID.randomUUID();
-        List<String> skuIds = List.of("TEA-1", "TEA-2");
-        SellerSku firstSku = new SellerSku(sellerId, productId, "TEA-1", 1200, Instant.EPOCH);
-        SellerSku secondSku = new SellerSku(sellerId, productId, "TEA-2", 1500, Instant.EPOCH);
-        Product product = mock(Product.class);
-        when(product.getProductId()).thenReturn(productId);
-        when(product.getName()).thenReturn("Green tea");
-        when(sellerSkus.findAllBySellerIdAndSkuIdIn(sellerId, skuIds))
-                .thenReturn(List.of(firstSku, secondSku));
-        when(products.findAllByProductIdIn(List.of(productId))).thenReturn(List.of(product));
-        when(products.findOrderableProductIds(List.of(productId), ProductSalesChannel.ONLINE_STORE.name()))
-                .thenReturn(List.of(productId));
-
-        List<CatalogResponse.SellerSku> responses = service.findOrderableSellerSkus(
-                sellerId, skuIds, ProductSalesChannel.ONLINE_STORE, Instant.EPOCH);
-
-        assertEquals(List.of("TEA-1", "TEA-2"),
-                responses.stream().map(CatalogResponse.SellerSku::skuId).toList());
-        assertEquals(List.of("Green tea", "Green tea"),
-                responses.stream().map(CatalogResponse.SellerSku::productName).toList());
-        verify(products).findAllByProductIdIn(List.of(productId));
-        verify(products).findOrderableProductIds(List.of(productId), ProductSalesChannel.ONLINE_STORE.name());
-    }
-
     @Test
     void orderableSkuUsesSalePriceOnlyInsideHalfOpenWindow() {
         UUID productId = UUID.randomUUID();

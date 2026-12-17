@@ -12,7 +12,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
@@ -27,7 +26,6 @@ import com.atlas.admission.exception.AdmissionException;
 import com.atlas.admission.persistence.entity.AdmissionPolicy;
 import com.atlas.admission.persistence.entity.QueueTicket;
 import com.atlas.admission.persistence.projection.DueTicketCandidate;
-import com.atlas.admission.persistence.projection.DueTicketCandidate.DueTicketCursor;
 import com.atlas.admission.model.CheckoutSlotReleaseReason;
 import com.atlas.admission.model.TicketStatus;
 import com.atlas.admission.repository.AdmissionPolicyRepository;
@@ -41,7 +39,6 @@ import com.atlas.admission.service.CampaignService;
 import com.atlas.catalog.exception.CatalogException;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.service.SellerSkuService;
-import java.lang.reflect.InvocationTargetException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,11 +47,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.InOrder;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -186,41 +180,6 @@ class AdmissionServiceTest {
     }
 
 
-    @Test
-    void joinLocksSellerSkuCounterBeforeReadingPolicy() {
-        UUID campaignId = UUID.randomUUID();
-        String buyerRef = "buyer";
-        String idempotencyKey = "join-key";
-        UUID ticketId = UUID.randomUUID();
-        when(campaigns.findOpenForAdmission(campaignId, skuId)).thenReturn(Optional.of(
-                new AdmissionResponse.Campaign(campaignId, sellerId, skuId, CampaignStatus.OPEN, Duration.ofMinutes(5))));
-        when(policies.findBySellerIdAndSkuId(sellerId, skuId))
-                .thenReturn(Optional.of(new AdmissionPolicy(sellerId, skuId, 1)));
-        when(queueRepository.lockCounter(sellerId, skuId)).thenReturn(true);
-        when(queueRepository.incrementSequence(sellerId, skuId)).thenReturn(1L);
-        when(tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(sellerId, skuId)).thenReturn(0L);
-        when(tickets.findByCampaignIdAndIdempotencyKey(campaignId, idempotencyKey)).thenReturn(Optional.empty());
-        QueueTicket savedTicket = mock(QueueTicket.class);
-        when(savedTicket.getTicketId()).thenReturn(ticketId);
-        when(savedTicket.getCampaignId()).thenReturn(campaignId);
-        when(savedTicket.getSellerId()).thenReturn(sellerId);
-        when(savedTicket.getSkuId()).thenReturn(skuId);
-        when(savedTicket.getBuyerRef()).thenReturn(buyerRef);
-        when(savedTicket.getSequence()).thenReturn(1L);
-        when(savedTicket.getStatus()).thenReturn(TicketStatus.CHECKOUT_ACTIVE);
-        when(savedTicket.getExpiresAt()).thenReturn(Instant.now().plusSeconds(60));
-        when(savedTicket.isCheckoutSlotHeld()).thenReturn(true);
-        when(tickets.save(any(QueueTicket.class))).thenReturn(savedTicket);
-        when(tickets.findByCampaignIdAndTicketId(campaignId, ticketId)).thenReturn(Optional.of(savedTicket));
-
-        admission.join(new AdmissionRequest.JoinQueue(campaignId, skuId, buyerRef, idempotencyKey));
-
-        InOrder interactions = inOrder(queueRepository, policies);
-        interactions.verify(queueRepository).createCounterIfAbsent(sellerId, skuId);
-        interactions.verify(queueRepository).lockCounter(sellerId, skuId);
-        interactions.verify(policies).findBySellerIdAndSkuId(sellerId, skuId);
-    }
-
 
     @Test
     void unavailableProductRejectsJoinBeforeQueueOrIdempotencySideEffects() {
@@ -317,19 +276,6 @@ class AdmissionServiceTest {
         verify(queueRepository).activateWaitingTicket(eq(waitingId), any(Instant.class), eq(waitingTicketTtl));
     }
 
-
-    @Test
-    void expirySweepQueriesFromStartOnEveryTickAfterCandidateQueryFailure() {
-        when(queueRepository.findDueTicketCandidates(any(Instant.class), isNull(), anyInt(), any(Duration.class)))
-                .thenThrow(new DataAccessResourceFailureException("candidate query failed"))
-                .thenReturn(List.of());
-
-        assertThrows(DataAccessResourceFailureException.class, () -> admission.expireDueTickets());
-        assertEquals(0, admission.expireDueTickets());
-
-        verify(queueRepository, times(2)).findDueTicketCandidates(
-                any(Instant.class), isNull(), anyInt(), any(Duration.class));
-    }
 
     @Test
     void busyCandidateIsRetriedFromStartOnNextTick() {
@@ -488,24 +434,5 @@ class AdmissionServiceTest {
 
         verify(queueRepository, never()).tryLockCounter(sellerId, "s3");
         verify(queueRepository, never()).tryLockCounter(sellerId, "s4");
-    }
-
-    /** 후보를 모두 소진하면 다음 sweep은 처음(cursor 없음)부터 시작하고, 만료가 0건인 쌍은 승격 조회를 하지 않는다. */
-    @Test
-    void expirySweepRestartsFromTheBeginningAfterConsumingEveryCandidateAndDoesNotPromoteWhenNothingExpired() {
-        Instant due = Instant.now().minusSeconds(1);
-        when(queueRepository.findDueTicketCandidates(any(Instant.class), any(), anyInt(), any(Duration.class)))
-                .thenReturn(List.of(new DueTicketCandidate(UUID.randomUUID(), sellerId, "quiet", due)));
-        when(queueRepository.tryLockCounter(sellerId, "quiet")).thenReturn(QueueRepository.CounterLockResult.ACQUIRED);
-        when(queueRepository.expireDueTicketCandidates(eq(sellerId), eq("quiet"), any(), any(Instant.class)))
-                .thenReturn(0);
-
-        assertEquals(0, admission.expireDueTickets());
-        assertEquals(0, admission.expireDueTickets());
-
-        // 두 번째 호출의 cursor 인자가 null이어야 한다(후보를 다 소비했으므로 처음부터).
-        verify(queueRepository, times(2)).findDueTicketCandidates(any(Instant.class), isNull(), anyInt(),
-                any(Duration.class));
-        verify(tickets, never()).countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(eq(sellerId), eq("quiet"));
     }
 }

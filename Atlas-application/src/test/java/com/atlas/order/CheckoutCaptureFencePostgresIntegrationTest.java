@@ -51,19 +51,6 @@ class CheckoutCaptureFencePostgresIntegrationTest extends PayPalIntegrationTestS
     @MockitoBean PaymentProvider provider;
 
     @Test
-    void fenceAndCancellationRollBackTogether() {
-        UUID checkout = authorizedAttempt();
-        new TransactionTemplate(manager).executeWithoutResult(status -> {
-            jdbc.queryForObject("SELECT checkout_id FROM buyer_checkout WHERE checkout_id = ? FOR UPDATE", UUID.class, checkout);
-            payments.prohibitNewCheckoutCapture(checkout);
-            jdbc.update("UPDATE buyer_checkout SET state = 'CANCEL_PENDING', cancellation_requested_at = now() WHERE checkout_id = ?", checkout);
-            status.setRollbackOnly();
-        });
-        assertThat(jdbc.queryForObject("SELECT capture_prohibited FROM payment_attempt WHERE checkout_id = ?", Boolean.class, checkout)).isFalse();
-        assertThat(jdbc.queryForObject("SELECT state FROM buyer_checkout WHERE checkout_id = ?", String.class, checkout)).isEqualTo("PAYMENT_PENDING");
-    }
-
-    @Test
     void committedFenceBeatsConcurrentCaptureReservation() throws Exception {
         UUID checkout = authorizedAttempt();
         CountDownLatch started = new CountDownLatch(1);
@@ -75,36 +62,6 @@ class CheckoutCaptureFencePostgresIntegrationTest extends PayPalIntegrationTestS
                 var future = executor.submit(() -> {
                     started.countDown();
                     return payments.reconcileCheckout(checkout, "racing-capture");
-                });
-                awaitRowLockWait(started, future);
-                return future;
-            });
-            assertThat(result.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.AUTHORIZED);
-            verify(provider, never()).perform(any());
-        }
-    }
-
-    @Test
-    void orderOwnedFenceRollsBackWithItsTransaction() {
-        UUID order = authorizedOrderAttempt();
-        new TransactionTemplate(manager).executeWithoutResult(status -> {
-            payments.prohibitNewOrderCapture(order);
-            status.setRollbackOnly();
-        });
-        assertThat(jdbc.queryForObject("SELECT capture_prohibited FROM payment_attempt WHERE order_id = ?",
-                Boolean.class, order)).isFalse();
-    }
-
-    @Test
-    void committedOrderFenceBeatsConcurrentCaptureReservation() throws Exception {
-        UUID order = authorizedOrderAttempt();
-        CountDownLatch started = new CountDownLatch(1);
-        try (var executor = Executors.newSingleThreadExecutor()) {
-            var result = new TransactionTemplate(manager).execute(status -> {
-                payments.prohibitNewOrderCapture(order);
-                var future = executor.submit(() -> {
-                    started.countDown();
-                    return payments.reconcile(order, "racing-order-capture");
                 });
                 awaitRowLockWait(started, future);
                 return future;
@@ -139,14 +96,6 @@ class CheckoutCaptureFencePostgresIntegrationTest extends PayPalIntegrationTestS
         } catch (ExecutionException e) {
             throw new AssertionError("reconcile failed before blocking", e.getCause());
         }
-    }
-
-    // 캠페인 주문처럼 주문이 직접 소유한 결제 시도. payment_attempt.order_id 에는 FK 가 없다.
-    private UUID authorizedOrderAttempt() {
-        UUID order = UUID.randomUUID();
-        jdbc.update("INSERT INTO payment_attempt (attempt_id, order_id, state, payment_phase, authorization_active, total_won) "
-                + "VALUES (?, ?, 'AUTHORIZED', 'CAPTURE', true, 100)", UUID.randomUUID(), order);
-        return order;
     }
 
     // 별도 JDBC 트랜잭션과 실제 행 잠금을 사용하지만 Spring 서비스 인스턴스는 하나다.

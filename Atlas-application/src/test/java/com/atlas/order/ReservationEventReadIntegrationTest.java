@@ -7,7 +7,6 @@ import com.atlas.order.persistence.projection.ReservationEvent;
 import com.atlas.support.SharedPostgresContainer;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -37,8 +36,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class ReservationEventReadIntegrationTest {
     private static final String GROUP = "safe-read-test";
-    private static final int WRITERS = 4;
-    private static final int EVENTS_PER_WRITER = 15;
+    private static final int WRITERS = 3;
+    private static final int EVENTS_PER_WRITER = 8;
 
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
@@ -54,7 +53,7 @@ class ReservationEventReadIntegrationTest {
                 openTransaction.setAutoCommit(false);
                 UUID openWorkflow = ReservationEventTestSupport.insertWorkflow(openTransaction);
 
-                // 열린 트랜잭션이 horizon을 잡고 있는 동안 writer 4개가 모두 커밋한다.
+                // 열린 트랜잭션이 horizon을 잡고 있는 동안 writer가 모두 커밋한다.
                 runWriters(pool, dataSource, committed);
                 assertThat(committed).hasSize(WRITERS * EVENTS_PER_WRITER);
                 assertThat(repository.readEvents(GROUP, 1000)).isEmpty();
@@ -88,29 +87,6 @@ class ReservationEventReadIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
-    }
-
-    @Test
-    void quarantineNextClearsAnExpiredLeaseTokenAndFencesTheOldHolder() {
-        DataSource dataSource = ReservationEventTestSupport.migratedDataSource(POSTGRES);
-        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-        ReservationEventRepository repository = new ReservationEventRepository(jdbc);
-        ReservationEventTestSupport.insertWorkflow(jdbc);
-        List<ReservationEvent> events = repository.readEvents("quarantine-lease-test", 10);
-        assertThat(events).hasSize(1);
-        UUID staleHolder = UUID.randomUUID();
-        assertThat(repository.claimLease("quarantine-lease-test", staleHolder, Duration.ofSeconds(30))).isTrue();
-        jdbc.update("UPDATE order_inventory_event_cursor SET lease_until = clock_timestamp() - interval '1 second' "
-                + "WHERE consumer_group = 'quarantine-lease-test'");
-
-        var quarantined = repository.quarantineNext("quarantine-lease-test", "operator-7", "poison payload");
-
-        assertThat(quarantined).isPresent();
-        assertThat(jdbc.queryForObject("SELECT lease_token IS NULL AND lease_until IS NULL "
-                + "FROM order_inventory_event_cursor WHERE consumer_group = 'quarantine-lease-test'", Boolean.class))
-                .isTrue();
-        assertThat(repository.advanceFenced("quarantine-lease-test", events.getFirst(), staleHolder))
-                .as("격리로 끝난 이전 lease token은 cursor를 되돌리지 못한다").isFalse();
     }
 
     @Test

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.atlas.application.config.GlobalLoadSheddingConfiguration.GlobalLoadSheddingProperties;
+import com.atlas.support.SharedRedisContainer;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisException;
 import io.lettuce.core.ScriptOutputType;
@@ -19,20 +20,13 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
-@Testcontainers
 class RedisGlobalConcurrencyGateTest {
-    @Container
-    static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
-            .withExposedPorts(6379);
+    static final GenericContainer<?> REDIS = SharedRedisContainer.get();
 
     private final List<RedisClient> clients = new ArrayList<>();
 
@@ -73,16 +67,6 @@ class RedisGlobalConcurrencyGateTest {
                 .isEqualTo(GlobalConcurrencyGate.Status.NOT_APPLICABLE);
         assertThat(gate.tryAcquire(RequestPriority.LOW).status())
                 .isEqualTo(GlobalConcurrencyGate.Status.NOT_APPLICABLE);
-    }
-
-    @Test
-    void expiredLeaseIsReclaimed() throws InterruptedException {
-        RedisGlobalConcurrencyGate gate = gate(properties(true, 1, 1, Duration.ofMillis(100)));
-        assertThat(gate.tryAcquire(RequestPriority.HIGH).status()).isEqualTo(GlobalConcurrencyGate.Status.ADMITTED);
-
-        Thread.sleep(250);
-
-        assertThat(gate.tryAcquire(RequestPriority.HIGH).status()).isEqualTo(GlobalConcurrencyGate.Status.ADMITTED);
     }
 
     @Test

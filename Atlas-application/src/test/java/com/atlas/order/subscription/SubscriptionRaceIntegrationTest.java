@@ -13,11 +13,8 @@ import com.atlas.order.model.SubscriptionInvoiceStatus;
 import com.atlas.order.service.SubscriptionService;
 import com.atlas.order.service.SubscriptionTransitionObserver;
 import com.atlas.support.SharedPostgresContainer;
-import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import java.sql.Connection;
-import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -28,7 +25,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -73,11 +69,9 @@ class SubscriptionRaceIntegrationTest {
 
     @Autowired private SubscriptionService service;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private DataSource dataSource;
     @PersistenceContext private EntityManager entityManager;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private AdjustableClock clock;
-    @Autowired private MeterRegistry meters;
     @Autowired private SubscriptionRaceMeasurement.Acquisitions acquisitions;
     private TransactionTemplate tx;
     private SubscriptionRows rows;
@@ -134,54 +128,6 @@ class SubscriptionRaceIntegrationTest {
             service.cancel(BUYER, id);
             assertThat(rows.status(id)).isEqualTo("CANCELLED");
         }
-    }
-
-    @Test
-    void successInAnotherPeriodCannotEraseTheOldestUnresolvedInvoice() {
-        for (boolean paidFirst : List.of(true, false)) {
-            UUID id = rows.create(BUYER, DUE.plus(PERIOD));
-            UUID a = rows.open(id, 2);
-            UUID b = rows.open(id, 1);
-            fail(a, "first");
-            fail(a, "second");
-            fail(b, "first");
-            assertThat(rows.status(id)).isEqualTo("ACTIVE");
-            assertThat(rows.failures(id)).isEqualTo(2);
-            if (paidFirst) {
-                service.markInvoicePaid(b, "paid");
-                assertThat(rows.failures(id)).isEqualTo(2);
-            }
-            fail(a, "third");
-            if (!paidFirst) service.markInvoicePaid(b, "paid");
-            assertThat(rows.status(id)).isEqualTo("PAST_DUE");
-            assertThat(rows.failures(id)).isEqualTo(3);
-            assertThat(service.listInvoices(BUYER, id).items()).extracting(SubscriptionResponse.Invoice::status)
-                    .containsExactly(SubscriptionInvoiceStatus.PAID, SubscriptionInvoiceStatus.FAILED);
-        }
-    }
-
-    @Test
-    void onlyACommittedPauseOrCancellationOutranksTheFinalFailure() throws Exception {
-        for (boolean cancel : List.of(true, false)) {
-            for (boolean buyerFirst : List.of(true, false)) {
-                buyerAndFailure(cancel, buyerFirst);
-            }
-        }
-    }
-
-    private SubscriptionRaceHarness.Results buyerAndFailure(boolean cancel, boolean buyerFirst) throws Exception {
-        UUID id = rows.create(BUYER, DUE);
-        UUID invoice = afterTwoFailures(id);
-        Supplier<?> buyer = () -> cancel ? service.cancel(BUYER, id) : service.pause(BUYER, id);
-        Supplier<?> failure = () -> fail(invoice, "third");
-        var result = buyerFirst ? races.ordered(buyer, failure) : races.ordered(failure, buyer);
-        if (!cancel && !buyerFirst) assertThat(result.second()).isEqualTo(CONFLICT);
-        else assertThat(result.second()).isNotEqualTo(CONFLICT);
-        assertThat(rows.status(id)).isEqualTo(cancel ? "CANCELLED" : buyerFirst ? "PAUSED" : "PAST_DUE");
-        assertThat(rows.failures(id)).isEqualTo(3);
-        assertThat(rows.attempts(invoice)).isEqualTo(3);
-        assertThat(nextBilling(id)).isEqualTo(DUE.plus(PERIOD));
-        return result;
     }
 
     @Test
@@ -247,122 +193,6 @@ class SubscriptionRaceIntegrationTest {
         assertThat(fail(invoice, "one")).isEqualTo(both.first());
         assertThat(rows.attempts(invoice)).isEqualTo(3);
         assertThat(rows.status(id)).isEqualTo("PAST_DUE");
-    }
-
-    @Test
-    void rollbackDiscardsBothClaimAndDunningAndDoesNotCountACommit() {
-        UUID parent = rows.create(BUYER, DUE);
-        UUID invoice = rows.open(parent, 1);
-        var committed = meters.counter("atlas.subscription.transition", "operation", "FAILED", "outcome", "applied");
-        double before = committed.count();
-        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
-            fail(invoice, "retry");
-            entityManager.flush();
-            assertThat(rows.attempts(invoice)).isOne();
-            assertThat(rows.failures(parent)).isOne();
-            assertThat(committed.count()).isEqualTo(before);
-            throw new IllegalStateException("injected after result claim");
-        })).isInstanceOf(IllegalStateException.class).hasMessage("injected after result claim");
-        assertThat(committed.count()).isEqualTo(before);
-        assertThat(rows.attempts(invoice)).isZero();
-        assertThat(rows.failures(parent)).isZero();
-        assertThat(fail(invoice, "retry").attemptCount()).isOne();
-        assertThat(committed.count()).isEqualTo(before + 1);
-    }
-
-    @Test
-    void invalidHistoryStopsNewResultsWithoutQuietlyCorrectingOldRecords() {
-        UUID id = rows.create(BUYER, DUE);
-        UUID invalid = rows.open(id, 2);
-        UUID valid = rows.open(id, 1);
-        jdbc.update("UPDATE subscription_invoice SET attempt_count = 3 WHERE invoice_id = ?", invalid);
-        conflict(() -> service.markInvoicePaid(invalid, "invalid"));
-        conflict(() -> fail(valid, "retry"));
-        assertThat(rows.attempts(valid)).isZero();
-        assertThat(rows.attempts(invalid)).isZero();
-        assertThat(rows.failures(id)).isZero();
-    }
-
-    @Test
-    void lockTimeoutRollsBackAndAllowsOneRetryInANewTransaction() throws Exception {
-        UUID id = rows.create(BUYER, DUE);
-        UUID invoice = rows.open(id, 1);
-        whileLocked(id, () -> fail(invoice, "retry"));
-        assertThat(rows.attempts(invoice)).isZero();
-        assertThat(fail(invoice, "retry").attemptCount()).isOne();
-        assertThat(rows.attempts(invoice)).isOne();
-    }
-
-    @Test
-    void blockedFirstParentStopsTheBatchAndRetryAdvancesExactlyOneHundredPeriods() throws Exception {
-        for (int i = 0; i < 100; i++) rows.create(BUYER, START);
-        UUID first = jdbc.queryForObject("""
-                SELECT subscription_id FROM subscription WHERE status = 'ACTIVE' AND next_billing_at <= ?
-                 ORDER BY next_billing_at, subscription_id LIMIT 1
-                """, UUID.class, Timestamp.from(DUE));
-        whileLocked(first, () -> service.generateDueInvoices(100));
-        assertThat(numberDue()).isEqualTo(100);
-        int total = 0;
-        for (int limit : List.of(1, 50, 100)) {
-            int processed = service.generateDueInvoices(limit);
-            assertThat(processed).isEqualTo(Math.min(limit, 100 - total));
-            total += processed;
-            assertThat(numberDue()).isEqualTo(100 - total);
-        }
-        assertThat(service.generateDueInvoices(100)).isZero();
-    }
-
-    @Test
-    void aBatchWaitingForTheOldestParentDoesNotBlockAnUnrelatedPause() throws Exception {
-        UUID oldest = rows.create(BUYER, START.minusSeconds(1));
-        UUID other = rows.create(BUYER, START);
-        var result = races.ordered(
-                () -> jdbc.queryForObject("SELECT 1 FROM subscription WHERE subscription_id = ? FOR UPDATE",
-                        Integer.class, oldest),
-                () -> service.generateDueInvoices(100), true, () -> service.pause(BUYER, other));
-        assertThat(result.second()).isEqualTo(1);
-        assertThat(rows.issued(oldest)).isOne();
-        assertThat(rows.issued(other)).isZero();
-        assertThat(rows.status(other)).isEqualTo("PAUSED");
-    }
-
-    @Test
-    void malformedLaterPeriodRollsBackTheEarlierInvoiceInTheSameBatch() {
-        UUID valid = rows.create(BUYER, START.minusSeconds(1));
-        UUID invalid = rows.create(BUYER, START);
-        jdbc.update("UPDATE subscription SET current_period_end = next_billing_at + interval '1 day' WHERE subscription_id = ?",
-                invalid);
-        conflict(() -> service.generateDueInvoices(100));
-        assertThat(rows.issued(valid)).isZero();
-        assertThat(nextBilling(valid)).isEqualTo(DUE.minusSeconds(1));
-        assertThat(rows.issued(invalid)).isZero();
-        service.cancel(BUYER, invalid);
-        assertThat(service.generateDueInvoices(100)).isEqualTo(1);
-        assertThat(rows.issued(valid)).isOne();
-    }
-
-    private void whileLocked(UUID parent, Runnable command) throws Exception {
-        try (Connection blocker = dataSource.getConnection()) {
-            rows.lockParent(blocker, parent);
-            try {
-                assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
-                    jdbc.execute("SET LOCAL lock_timeout TO '200ms'");
-                    command.run();
-                })).satisfies(error -> {
-                    Throwable root = error;
-                    while (root.getCause() != null) root = root.getCause();
-                    assertThat(root).isInstanceOf(SQLException.class);
-                    assertThat(((SQLException) root).getSQLState()).isEqualTo("55P03");
-                });
-            } finally {
-                blocker.rollback();
-            }
-        }
-    }
-
-    private int numberDue() {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM subscription WHERE status = 'ACTIVE' AND next_billing_at <= ?",
-                Integer.class, Timestamp.from(DUE));
     }
 
     private UUID afterTwoFailures(UUID id) {

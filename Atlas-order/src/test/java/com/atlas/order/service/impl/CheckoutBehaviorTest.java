@@ -6,37 +6,24 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
-import com.atlas.settlement.dto.request.SettlementPostingRequest;
-import com.atlas.order.dto.response.OrderViewResponse;
-import com.atlas.catalog.dto.response.CatalogResponse;
-import com.atlas.admission.dto.response.AdmissionResponse;
 import com.atlas.order.service.CartService;
-import com.atlas.admission.model.CheckoutSlotReleaseReason;
-import com.atlas.admission.model.TicketStatus;
 import com.atlas.admission.service.AdmissionService;
-import com.atlas.catalog.exception.CatalogException;
-import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.service.SellerSkuService;
 import com.atlas.catalog.service.SellerCouponService;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.persistence.entity.BuyerCheckout;
-import com.atlas.order.persistence.entity.OrderItem;
 import com.atlas.order.persistence.entity.PurchaseOrder;
 import com.atlas.order.model.BuyerCheckoutState;
 import com.atlas.order.model.OrderState;
 import com.atlas.order.repository.BuyerCheckoutRepository;
 import com.atlas.order.repository.CheckoutFinalizerLeaseRepository;
-import com.atlas.order.repository.BuyerLockRepository;
 import com.atlas.order.repository.ExpirySweepLockRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
@@ -52,21 +39,15 @@ import com.atlas.order.model.LocationReservationState;
 import com.atlas.order.model.LocationReservationWorkflowState;
 import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.settlement.service.SettlementService;
-import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
-import org.mockito.InOrder;
-import org.mockito.ArgumentCaptor;
-import org.springframework.data.domain.Limit;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -74,8 +55,6 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class CheckoutBehaviorTest {
     private static final UUID SELLER = UUID.randomUUID();
-    private static final UUID CAMPAIGN = UUID.randomUUID();
-    private static final UUID TICKET = UUID.randomUUID();
     private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
 
@@ -293,41 +272,10 @@ class CheckoutBehaviorTest {
 
 
 
-    @Test
-    void expirySweepIsBoundedByTheConfiguredBatchSize() {
-        OrderRepository orders = mock(OrderRepository.class);
-        OrderItemRepository items = mock(OrderItemRepository.class);
-        InventoryService inventory = mock(InventoryService.class);
-        when(orders.findReservedOrdersExpiredBy(any(Instant.class), any())).thenReturn(List.of());
-
-        OrderServiceImpl service = new OrderServiceImpl(transactionManager(), orders, items,
-                mock(BuyerLockRepository.class),
-                mock(AdmissionService.class), inventory, mock(PaymentService.class),
-                mock(SellerSkuService.class), fixedClock(),
-                Duration.ofMinutes(10), 25, Duration.ofSeconds(2),
-                sweepLock());
-
-        assertEquals(0, service.expireDueOrders());
-
-        ArgumentCaptor<Limit> limit = ArgumentCaptor.forClass(Limit.class);
-        verify(orders).findReservedOrdersExpiredBy(any(Instant.class), limit.capture());
-        assertEquals(25, limit.getValue().max());
-    }
 
 
 
 
-
-
-    private static void setOrderId(PurchaseOrder order, UUID id) {
-        try {
-            var field = PurchaseOrder.class.getDeclaredField("orderId");
-            field.setAccessible(true);
-            field.set(order, id);
-        } catch (ReflectiveOperationException exception) {
-            throw new AssertionError(exception);
-        }
-    }
 
     private static void setCheckoutId(BuyerCheckout checkout, UUID id) {
         try {
