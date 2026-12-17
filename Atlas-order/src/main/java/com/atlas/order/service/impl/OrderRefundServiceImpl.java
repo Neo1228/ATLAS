@@ -32,6 +32,7 @@ import com.atlas.order.service.LocationRestockService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.RefundPaymentOutboxService;
 import com.atlas.order.service.RefundPaymentProcessService;
+import com.atlas.order.service.RefundPaymentPreparationService;
 import com.atlas.payment.dto.response.PaymentDisputeHoldResponse;
 import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
 import com.atlas.payment.dto.response.PaymentRefundResponse;
@@ -92,6 +93,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     private RefundPaymentProcessService refundProcess;
     private RefundPaymentOutboxService refundOutbox;
     private boolean resultEventAsyncDelivery;
+    private RefundPaymentPreparationService preparationService;
 
 
     public OrderRefundServiceImpl(PlatformTransactionManager transactionManager, OrderRepository orders,
@@ -142,6 +144,11 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     void setResultEventAsyncDelivery(
             @Value("${atlas.refund.result-event.async-delivery:false}") boolean resultEventAsyncDelivery) {
         this.resultEventAsyncDelivery = resultEventAsyncDelivery;
+    }
+
+    @Autowired(required = false)
+    void setRefundPaymentPreparationService(RefundPaymentPreparationService preparationService) {
+        this.preparationService = preparationService;
     }
 
     @Override
@@ -289,6 +296,10 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         // 예약 시점에 고정한 payment key 를 그대로 쓴다. 다시 유도하면 다른 규칙으로
         // 만든 행이 새 송금 작업을 만들 수 있다.
         String paymentKey = refunds.paymentIdempotencyKey(reserved.refundId());
+        if (preparationService != null && preparationService.enabled()
+                && refunds.paymentOperationId(reserved.refundId()).isEmpty()) {
+            return response(reserved, currentStatus, null);
+        }
         if (refundOutbox != null && refundOutbox.enabled()
                 && currentStatus != OrderRefundPaymentStatus.COMPLETED
                 && currentStatus != OrderRefundPaymentStatus.FAILED) {
@@ -473,14 +484,18 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                         cancellationLocations.get(line.orderItemId()));
             }
             if (refunds.paymentStatus(refundId) != OrderRefundPaymentStatus.NOT_APPLICABLE) {
-                PaymentRefundResponse payment = order.checkoutId() == null
-                        ? payments.prepareRefundOrder(orderId, paymentKey, recordedAmountWon)
-                        : payments.prepareRefundCheckout(
-                                order.checkoutId(), paymentKey, recordedAmountWon);
-                refunds.linkPaymentOperation(refundId, payment.refundOperationId());
-                refunds.updatePaymentStatus(refundId, refundStatus(payment.status()));
-                settlement.reserveRefund(new SettlementPostingRequest.Refund(
-                        orderId, refundId, sellerId, recordedAmountWon));
+                if (preparationService != null && preparationService.enabled()) {
+                    refunds.insertPreparation(refundId, createdAt);
+                } else {
+                    PaymentRefundResponse payment = order.checkoutId() == null
+                            ? payments.prepareRefundOrder(orderId, paymentKey, recordedAmountWon)
+                            : payments.prepareRefundCheckout(
+                                    order.checkoutId(), paymentKey, recordedAmountWon);
+                    refunds.linkPaymentOperation(refundId, payment.refundOperationId());
+                    refunds.updatePaymentStatus(refundId, refundStatus(payment.status()));
+                    settlement.reserveRefund(new SettlementPostingRequest.Refund(
+                            orderId, refundId, sellerId, recordedAmountWon));
+                }
             }
             return refunds.findByRefundId(refundId)
                     .orElseThrow(() -> new IllegalStateException("Refund request was not persisted"));
@@ -568,7 +583,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         return applied;
     }
 
-    private static OrderRefundPaymentStatus refundStatus(PaymentRefundState state) {
+    static OrderRefundPaymentStatus refundStatus(PaymentRefundState state) {
         return switch (state) {
             case COMPLETED -> OrderRefundPaymentStatus.COMPLETED;
             case PENDING -> OrderRefundPaymentStatus.PENDING;

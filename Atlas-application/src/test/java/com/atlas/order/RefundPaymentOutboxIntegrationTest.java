@@ -22,6 +22,7 @@ import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.RefundPaymentOutboxService;
+import com.atlas.order.service.RefundPaymentPreparationService;
 import com.atlas.application.service.PaymentRefundResultEventService;
 import com.atlas.application.service.RefundPaymentEventService;
 import com.atlas.inventory.dto.response.InventoryResponse;
@@ -52,6 +53,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(properties = {
         "atlas.refund.outbox.enabled=true",
         "atlas.payment.outbox.enabled=true",
+        "atlas.refund.preparation.enabled=true",
         "atlas.refund.payment-process.enabled=true",
         "atlas.refund.outbox.relay.enabled=false",
         "atlas.refund.outbox.consumer.enabled=false",
@@ -80,6 +82,7 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
     @Autowired private CheckoutPaymentService checkoutPayments;
     @Autowired private OrderRefundService refunds;
     @Autowired private RefundPaymentOutboxService outbox;
+    @Autowired private RefundPaymentPreparationService preparation;
     @Autowired private RefundPaymentOutboxRepository outboxRepository;
     @Autowired private OrderRefundRepository refundRepository;
     @Autowired private RefundPaymentEventService eventService;
@@ -95,6 +98,10 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
         RefundResponse.Refund requested = refunds.refund(request(fixture, "refund-outbox-key"));
 
         assertThat(requested.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.PENDING);
+        assertThat(preparation.pendingCount()).isEqualTo(1);
+        assertThat(refundRepository.paymentOperationId(requested.refundId())).isEmpty();
+        assertThat(outboxRepository.find(requested.refundId())).isEmpty();
+        assertThat(preparation.resumePending(10)).isEqualTo(1);
         RefundPaymentOutboxRow pending = outboxRepository.find(requested.refundId()).orElseThrow();
         assertThat(pending.status()).isEqualTo("PENDING");
         assertThat(pending.paymentOperationId()).isNotNull();
@@ -133,6 +140,8 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
     void refundResultEnqueuesOutboxRelaysAndIsConsumedIdempotently() {
         Fixture fixture = paidOrder();
         RefundResponse.Refund requested = refunds.refund(request(fixture, "refund-result-outbox-key"));
+        assertThat(preparation.resumePending(10)).isEqualTo(1);
+        assertThat(preparation.pendingCount()).isZero();
         RefundPaymentOutboxRow pending = outboxRepository.find(requested.refundId()).orElseThrow();
         List<RefundResponse.RefundEvent> commands = new ArrayList<>();
         assertThat(outbox.relay(10, Duration.ofSeconds(30), commands::addAll)).isEqualTo(1);
@@ -166,6 +175,7 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
     void failedRelayDefersOutboxAndRetriesWithoutLosingEvent() {
         Fixture fixture = paidOrder();
         RefundResponse.Refund requested = refunds.refund(request(fixture, "refund-relay-fail-key"));
+        assertThat(preparation.resumePending(10)).isEqualTo(1);
 
         assertThatThrownBy(() -> outbox.relay(10, Duration.ofSeconds(30), ignored -> {
             throw new IllegalStateException("broker down");

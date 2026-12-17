@@ -36,6 +36,7 @@ import com.atlas.order.model.OrderState;
 import com.atlas.order.model.PaymentProcessOutcome;
 import com.atlas.order.model.PaymentProcessStatus;
 import com.atlas.order.model.RefundPaymentOutboxStatus;
+import com.atlas.order.model.RefundPaymentPreparationStatus;
 import com.atlas.payment.model.PaymentPhase;
 import com.atlas.payment.model.PaymentRecoveryJobStatus;
 import com.atlas.payment.model.PaymentRecoveryOperationType;
@@ -123,6 +124,7 @@ class EnumCheckConstraintContractTest {
             Map.entry("refund_payment_process.outcome", OrderRefundPaymentStatus.class),
             Map.entry("refund_payment_process.status", PaymentProcessStatus.class),
             Map.entry("refund_payment_outbox.status", RefundPaymentOutboxStatus.class),
+            Map.entry("refund_payment_preparation.status", RefundPaymentPreparationStatus.class),
             Map.entry("payment_refund_result_outbox.result_status", PaymentRefundResultStatus.class),
             Map.entry("payment_refund_result_outbox.status", PaymentRefundResultOutboxStatus.class),
             Map.entry("order_fulfillment.status", FulfillmentStatus.class),

@@ -310,6 +310,7 @@
 | D-298 | ✓ 확정 | 주문, checkout 취소의 provider authorization void를 process manager `PROVIDER_VOID` 단계로 전환. pending defer, 캡처 경쟁 시 완료 단계 0인 process의 PAID 재계획, lease, backoff 재개 적용 | [ADR-0207](../02-decisions/adr/ADR-0207-order-payment-result-process-manager.md), [ADR-0208](../02-decisions/adr/ADR-0208-checkout-payment-result-process-manager.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 | D-299 | ✓ 확정 | 환불 provider 실행 event를 `refund_payment_outbox`와 Kafka consumer로 분리. relay lease·backoff, consumer inbox 중복 제거, event service의 payment refund 실행과 order 환불 반영, 요청 transaction outbox 기록과 PENDING 응답 적용 | [ADR-0211](../02-decisions/adr/ADR-0211-refund-payment-outbox.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 | D-300 | ✓ 확정 | 환불 terminal 결과를 `payment_refund_result_outbox`와 `atlas.payment.events` Kafka event로 주문에 전달. relay lease fencing과 inbox 중복 제거, `UNKNOWN` 발행 제외 | [ADR-0212](../02-decisions/adr/ADR-0212-payment-refund-result-outbox.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
+| D-301 | ✓ 확정 | 환불 요청 transaction에서 payment operation 준비와 settlement 예약을 `refund_payment_preparation` durable 단계로 분리. 환불 outbox와 함께 옵트인 | [ADR-0213](../02-decisions/adr/ADR-0213-refund-preparation-transaction-split.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 
 <!-- markdownlint-disable MD033 -->
 

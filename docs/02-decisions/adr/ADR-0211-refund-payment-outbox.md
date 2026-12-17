@@ -40,7 +40,7 @@
 | 준비 단계 | 환불 요청의 payment operation 준비와 settlement 예약은 아직 요청 transaction에 잔존 |
 
 - outbox event는 환불 provider 실행 분리 단계
-- payment operation 준비 호출과 settlement 예약의 교차 모듈 transaction 제거는 후속 P2 작업
+- payment operation 준비 호출과 settlement 예약의 교차 모듈 transaction 제거는 [ADR-0213](ADR-0213-refund-preparation-transaction-split.md)의 옵트인 경로로 분리하며, 기본 경로 제거는 후속 P2 작업
 - 환불 결과 이벤트의 별도 payment topic 발행과 Kafka consumer 계약은 이 단계 범위 밖
 
 ## 검증
