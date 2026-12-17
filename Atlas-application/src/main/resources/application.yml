@@ -686,6 +686,14 @@ atlas:
   # 검색 API(/api/read-model/products/search), 재색인 트리거를 연다. 이 JVM의 나머지 scheduler worker는
   # atlas.scheduling.enabled=false 로 끈다. 재색인은 앱 DB(spring.datasource)의 product를 읽는다.
   catalog:
+    inventory-pool-outbox:
+      # P2 rollout switch. true면 SKU 등록 transaction에서 inventory pool 생성을 outbox와 worker로 분리한다.
+      enabled: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_ENABLED:false}
+      worker-enabled: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_WORKER_ENABLED:false}
+      batch-size: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_BATCH_SIZE:50}
+      lease-duration: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_LEASE_DURATION:PT30S}
+      retry-base: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_RETRY_BASE:PT1S}
+      poll-interval: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_POLL_INTERVAL:PT1S}
     # 상품 변경 outbox를 Kafka로 내보내는 relay. 기본은 꺼져 있다.
     change-event-relay:
       enabled: ${ATLAS_CATALOG_CHANGE_EVENT_RELAY_ENABLED:false}

@@ -124,6 +124,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(tableExists(jdbc, "refund_payment_outbox")).isTrue();
         assertThat(tableExists(jdbc, "payment_refund_result_outbox")).isTrue();
         assertThat(tableExists(jdbc, "refund_payment_preparation")).isTrue();
+        assertThat(tableExists(jdbc, "product_inventory_pool_outbox")).isTrue();
         assertThat(columnExists(jdbc, "product", "version")).isTrue();
         assertThat(jdbc.queryForObject("""
                 SELECT kcu.column_name
@@ -139,7 +140,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(columnExists(jdbc, "purchase_order", "fulfillment_location_id")).isTrue();
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'",
-                Integer.class, schema)).isEqualTo(118); // 기준 107개, V73 3개, V75 1개, V76 1개, V77 1개, V78 1개, V79 1개, V84 1개, V85 1개, V86 1개 추가
+                Integer.class, schema)).isEqualTo(119); // 기준 107개, V73 3개, V75 1개, V76 1개, V77 1개, V78 1개, V79 1개, V84 1개, V85 1개, V86 1개, V87 1개 추가
     }
 
     @Test

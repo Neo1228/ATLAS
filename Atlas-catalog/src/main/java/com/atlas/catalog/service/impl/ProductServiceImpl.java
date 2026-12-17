@@ -18,6 +18,7 @@ import com.atlas.catalog.repository.ProductRepository;
 import com.atlas.catalog.repository.SellerRepository;
 import com.atlas.catalog.repository.SellerSkuRepository;
 import com.atlas.catalog.service.CatalogReadCache;
+import com.atlas.catalog.service.ProductInventoryPoolOutboxService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.catalog.model.ProductSalesChannel;
@@ -67,6 +68,7 @@ public class ProductServiceImpl implements ProductService {
     private CatalogReadCache readCache = CatalogReadCache.noop();
     private boolean stageOneHitsKnown;
     private boolean saleFreshness;
+    private ProductInventoryPoolOutboxService inventoryPoolOutbox;
 
     public ProductServiceImpl(SellerRepository sellers, ProductRepository products,
             ProductCategoryRepository categories, ProductCategoryAssignmentRepository categoryAssignments,
@@ -89,6 +91,11 @@ public class ProductServiceImpl implements ProductService {
         // 가격 필터 SQL과 SKU 응답 SQL 사이의 취소·변경도 한 스냅샷으로 읽는다.
         this.priceFilteredTransactions = new TransactionTemplate(transactionManager, template);
         this.priceFilteredTransactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    }
+
+    @Autowired(required = false)
+    void setInventoryPoolOutbox(ProductInventoryPoolOutboxService inventoryPoolOutbox) {
+        this.inventoryPoolOutbox = inventoryPoolOutbox;
     }
 
     @Autowired(required = false)
@@ -204,7 +211,12 @@ public class ProductServiceImpl implements ProductService {
         }
         SellerSku sku = sellerSkus.saveAndFlush(new SellerSku(sellerId, productId, request.skuId(),
                 request.priceWon(), clock.instant()));
-        inventory.createInventoryPool(new InventoryRequest.CreateInventoryPool(sellerId, request.skuId(), request.initialStock()));
+        if (inventoryPoolOutbox != null && inventoryPoolOutbox.enabled()) {
+            inventoryPoolOutbox.enqueue(sellerId, request.skuId(), request.initialStock(), clock.instant());
+        } else {
+            inventory.createInventoryPool(new InventoryRequest.CreateInventoryPool(
+                    sellerId, request.skuId(), request.initialStock()));
+        }
         readCache.invalidateAfterCommit();
         return toResponse(product, sku, clock.instant());
     }

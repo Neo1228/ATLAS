@@ -30,6 +30,7 @@ app order product_review
 app order refund_payment_process
 app order refund_payment_outbox
 app order refund_payment_preparation
+app catalog product_inventory_pool_outbox
 app order shopping_cart
 app order shopping_cart_item
 app order subscription
