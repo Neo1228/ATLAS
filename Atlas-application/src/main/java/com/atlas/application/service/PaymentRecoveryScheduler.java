@@ -64,6 +64,7 @@ public class PaymentRecoveryScheduler {
     private final AtomicReference<Long> lastExhaustedFailureLogNanos = new AtomicReference<>();
     private final AtomicReference<Long> lastClaimFailureLogNanos = new AtomicReference<>();
     private final AtomicReference<Long> lastApprovalResumeFailureLogNanos = new AtomicReference<>();
+    private final AtomicReference<Long> lastProviderAdjustmentFailureLogNanos = new AtomicReference<>();
 
     public PaymentRecoveryScheduler(
             PaymentRecoveryService recovery,
@@ -179,6 +180,18 @@ public class PaymentRecoveryScheduler {
             }
         } catch (RuntimeException exception) {
             recordPollFailure(APPROVAL_RESUME_STAGE, exception, lastApprovalResumeFailureLogNanos);
+        }
+        try {
+            for (UUID adjustmentId : payments.findPostingProviderAdjustmentIds(batchSize)) {
+                try {
+                    refunds.applyProviderAdjustment(adjustmentId);
+                } catch (RuntimeException exception) {
+                    recordPollFailure("provider_adjustment_apply", exception,
+                            lastProviderAdjustmentFailureLogNanos);
+                }
+            }
+        } catch (RuntimeException exception) {
+            recordPollFailure("provider_adjustment", exception, lastProviderAdjustmentFailureLogNanos);
         }
         for (int index = 0; index < batchSize; index++) {
             List<PaymentRecoveryResponse.Job> claimed;

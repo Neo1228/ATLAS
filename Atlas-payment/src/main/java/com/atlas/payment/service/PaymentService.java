@@ -108,6 +108,8 @@ public interface PaymentService {
     PaymentWebhookResponse processVerifiedPayPalWebhook(PaymentWebhookEventResponse event);
     /** PayPal 쪽에서 시작된 환불·역전·분쟁 기록(ADR-0111). 원장 반영은 주문 계층이 한다. */
     PaymentProviderAdjustmentResponse findProviderAdjustment(UUID adjustmentId);
+    /** 원장 반영이 끝나지 않은 POSTING provider 조정 id 목록. 복구 worker용 read 계약이다. */
+    List<UUID> findPostingProviderAdjustmentIds(int limit);
     /**
      * 주문 또는 checkout 이 소유한 결제 시도의 완료된(POSTED) provider 분쟁·역전 차감을 시간순으로 조회한다.
      * 광고 전환 보정 대조용 읽기 계약이며, orderId 와 checkoutId 중 하나만 준다.

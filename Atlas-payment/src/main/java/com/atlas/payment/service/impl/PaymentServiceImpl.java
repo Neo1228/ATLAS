@@ -566,6 +566,11 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
+    public List<UUID> findPostingProviderAdjustmentIds(int limit) {
+        return webhooks.findPostingProviderAdjustmentIds(limit);
+    }
+
+    @Override
     public List<PaymentProviderLossResponse> findPostedLosses(UUID orderId, UUID checkoutId) {
         return webhooks.findPostedLosses(orderId, checkoutId);
     }

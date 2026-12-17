@@ -79,6 +79,18 @@ class PaymentRecoverySchedulerTest {
     }
 
 
+    @Test
+    void postingProviderAdjustmentIsAppliedDuringPoll() {
+        UUID adjustmentId = UUID.randomUUID();
+        when(payments.findPostingProviderAdjustmentIds(10)).thenReturn(List.of(adjustmentId));
+        when(recovery.claimNextDue(eq(1), any(UUID.class), eq(Duration.ofSeconds(60)), eq(8),
+                eq(Duration.ofHours(24)))).thenReturn(List.of());
+
+        worker.poll();
+
+        verify(refunds).applyProviderAdjustment(adjustmentId);
+    }
+
     private long claimCount(String outcome) {
         return meters.get("atlas.queue.claim.duration").tag("queue", "payment_recovery_job")
                 .tag("outcome", outcome).timer().count();

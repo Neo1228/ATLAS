@@ -51,11 +51,11 @@ public class PayPalWebhookService {
                 () -> transactions.execute(status -> {
                     PaymentWebhookResponse webhookResult = payments.processVerifiedPayPalWebhook(event);
                     if (webhookResult.duplicate() || !webhookResult.accepted()) return webhookResult;
-                    // PayPal 쪽에서 시작된 환불·역전은 기록과 판매자 원장 차감을 한 트랜잭션에 묶는다(ADR-0111).
-                    if (webhookResult.providerAdjustmentId() != null)
-                        refunds.applyProviderAdjustment(webhookResult.providerAdjustmentId());
                     return webhookResult;
                 }));
+        if (result.providerAdjustmentId() != null) {
+            refunds.applyProviderAdjustment(result.providerAdjustmentId());
+        }
         if (result.refundOperationId() != null) {
             // 환불 반영은 주문·환불 process manager의 자기 transaction에서 실행해야 한다.
             // payment webhook transaction 안에서 부르면 REQUIRED 전파로 같은 transaction에 합쳐져
