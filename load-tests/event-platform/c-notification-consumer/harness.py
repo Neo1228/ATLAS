@@ -14,7 +14,7 @@
   probe <초> <rps> [경로]             앱 JVM 2대에 GET 을 번갈아 보내 지연과 오류 수를 출력한다(기본 /api/products)
   prom <start_ms> <end_ms> <식>        Prometheus 구간 질의의 평균, 최대, 마지막 값을 출력한다
   offsets <topic>                    partition 별 log end offset 을 JSON 으로 출력한다
-  replay <원본topic> <before.json|-> <횟수> <대상topic> [포함문자열]  before 이후(없으면 처음부터)의 record 를 대상 topic 으로 횟수만큼 다시 발행한다
+  replay <원본topic> <before.json|-> <횟수> <대상topic> [포함문자열] [reverse]  before 이후(없으면 처음부터)의 record 를 대상 topic 으로 횟수만큼 다시 발행한다. reverse면 역순 발행
   failed <start_ms>                  start 이후 consumer outcome=failed 증가량(consumer 별, JVM 별)을 Prometheus 에서 센다. 중지된 JVM 의 계수도 포함한다
   mailto <주소>                       Mailpit 이 그 주소로 받은 메일 수
   lag0 <제한초>                       두 group 의 lag 합 0, 미배정 partition 0 이 될 때까지 기다린다
@@ -276,7 +276,7 @@ def cmd_offsets(tag, topic):
     print(json.dumps(partition_offsets(tag, topic)))
 
 
-def cmd_replay(tag, topic, before_path, times, target, contains=""):
+def cmd_replay(tag, topic, before_path, times, target, contains="", order="forward"):
     before = {} if before_path == "-" else {int(k): v for k, v in json.load(open(before_path)).items()}
     end = partition_offsets(tag, topic)
     lines = []
@@ -289,12 +289,14 @@ def cmd_replay(tag, topic, before_path, times, target, contains=""):
                        "--offset", str(start), "--max-messages", str(finish - start), "--timeout-ms", "15000",
                        "--property", "print.key=true", "--property", "key.separator=|")
         lines += [line for line in text.splitlines() if "|" in line and contains in line]
+    if order == "reverse":
+        lines.reverse()
     payload = "\n".join(lines) + "\n"
     for _ in range(int(times)):
         run(["bash", STACK, "compose", tag, "exec", "-T", "kafka-1", "/opt/kafka/bin/kafka-console-producer.sh",
              "--bootstrap-server", "kafka-1:9092", "--topic", target, "--property", "parse.key=true",
              "--property", "key.separator=|"], stdin=payload)
-    print(json.dumps({"replayed_records": len(lines), "times": int(times), "target": target}))
+    print(json.dumps({"replayed_records": len(lines), "times": int(times), "target": target, "order": order}))
 
 
 def cmd_mailto(tag, address):

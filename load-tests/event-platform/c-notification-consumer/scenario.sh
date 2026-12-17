@@ -38,10 +38,10 @@ case "$name" in
   baseline) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;   # peak 와 같은 도착률(H9 는 같은 부하 대조)
   # peak: 도착률을 PEAK_NOTIF, PEAK_AUDIT, PEAK_SECS 로 바꾼다(#1255). saturate 로 잰 처리율 μ 의 0.5배(ρ >= 1 이면 0.7배로 낮춰 재실행)로 두어 ρ < 1 인 구간에서 재야 p99 가 run 길이(60초)의 인공물이 되지 않는다.
   peak|rebalance|relaykill) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;
-  broker) SECS=120 ;;
+  broker) NOTIF=${BROKER_NOTIF:-200}; AUDIT=${BROKER_AUDIT:-300}; SECS=${BROKER_SECS:-120} ;;
   provider) NOTIF=100 AUDIT=0 SECS=90 ;;
   poison) NOTIF=100 AUDIT=100 SECS=30 ;;
-  dup) NOTIF=100 AUDIT=0 SECS=10 ;;
+  dup) NOTIF=${DUP_NOTIF:-100} AUDIT=0 SECS=${DUP_SECS:-10} ;;
   saturate) NOTIF=600 AUDIT=0 SECS=5 ;;
   dbsaturate) NOTIF=${SAT_NOTIF:-600}; AUDIT=0; SECS=${SAT_SECS:-5} ;;
   burst) ;;
@@ -106,7 +106,7 @@ case "$name" in
       EV_PROFILES="${EV_PROFILES:-} consumer-scale" bash load-tests/evidence/stack.sh compose "$tag" up -d --no-build consumer-4 >/dev/null 2>&1 ;;
   broker)
     sleep 20; event_ms="$(now_ms)"; dc stop kafka-2 >/dev/null
-    sleep 60; dc start kafka-2 >/dev/null ;;
+    sleep "${BROKER_STOP_SECS:-60}"; dc start kafka-2 >/dev/null ;;
   provider)
     sleep 15; event_ms="$(now_ms)"; $H toxic add "${PROVIDER_DELAY_MS:-8000}"
     sleep 30; $H toxic remove ;;
@@ -171,7 +171,7 @@ esac
 if [[ "$name" == "dup" ]]; then
   # 처리가 끝난 이벤트의 record 를 2회 더 발행한다. 메일이 늘면 안 되고 duplicate 결과가 2배수만큼 늘어야 한다.
   before_dup="$($H prom "$t0" "$(now_ms)" 'sum(atlas_notification_consumer_outcomes_total{outcome="duplicate"})' | python3 -c 'import json,sys; d=json.load(sys.stdin); print(int(d[0]["last"]) if d else 0)')"
-  $H replay atlas.notification.events "$cache/$run.before.json" 2 atlas.notification.events > "$cache/$run.replay.json"
+  $H replay atlas.notification.events "$cache/$run.before.json" "${DUP_REPLAY:-2}" atlas.notification.events > "$cache/$run.replay.json"
   sleep 20
   after_dup="$($H prom "$t0" "$(now_ms)" 'sum(atlas_notification_consumer_outcomes_total{outcome="duplicate"})' | python3 -c 'import json,sys; d=json.load(sys.stdin); print(int(d[0]["last"]) if d else 0)')"
   extra=",\"replayed\":$(cat "$cache/$run.replay.json"),\"duplicate_outcomes_added\":$((after_dup - before_dup))"

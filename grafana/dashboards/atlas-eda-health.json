@@ -24,7 +24,7 @@
       "description": "Outbox or event-log oldest unread age by path. Promotion threshold is 300 seconds.",
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "atlas-prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -73,7 +73,7 @@
       "description": "Unread outbox or event-log rows behind relay cursors.",
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "atlas-prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -117,7 +117,7 @@
       "description": "P99 end-to-end lag timers, not offset lag counts.",
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "atlas-prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -156,7 +156,7 @@
       "description": "Oldest record age per DLQ topic when DLQ metrics are enabled.",
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "atlas-prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -185,7 +185,7 @@
       "description": "Retained DLQ record count per topic.",
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "atlas-prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -214,7 +214,7 @@
       "description": "Cumulative dead-lettered records by consumer path.",
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "atlas-prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -253,7 +253,7 @@
       "description": "Projection checksum mismatch intervals recorded by settlement projection.",
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "atlas-prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -282,7 +282,7 @@
       "description": "Relay failure rate and expired inbox lease count.",
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "atlas-prometheus"
       },
       "fieldConfig": {
         "defaults": {
