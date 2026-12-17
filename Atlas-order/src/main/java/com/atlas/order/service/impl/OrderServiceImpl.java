@@ -298,6 +298,10 @@ public final class OrderServiceImpl implements OrderService {
                 && order.state() != OrderState.CANCEL_PENDING && order.state() != OrderState.PAYMENT_VOID_PENDING) {
             return find(orderId);
         }
+        if (payment != null && paymentProcess != null && paymentProcess.enabled()
+                && (order.state() == OrderState.CANCEL_PENDING || order.state() == OrderState.PAYMENT_VOID_PENDING)) {
+            return completeOrderProcess(orderId, payment, order.state());
+        }
         if (payment == null || payment.state() == PaymentState.NOT_STARTED
                 || payment.state() == PaymentState.UNKNOWN
                 || payment.state() == PaymentState.AUTHORIZATION_PENDING
@@ -368,12 +372,27 @@ public final class OrderServiceImpl implements OrderService {
         if (current.state().isTerminal()) return find(orderId);
         PaymentResponse payment = payments.find(orderId);
         if (payment == null) return cancelWithoutPayment(orderId);
+        if (paymentProcess != null && paymentProcess.enabled()) {
+            return completeOrderProcess(orderId, payment, OrderState.CANCEL_PENDING);
+        }
         payment = payments.reconcileForCancellation(orderId, idempotencyKey);
         if (payment.state() == PaymentState.AUTHORIZED
                 || (payment.state() == PaymentState.DECLINED && payment.authorizationActive())) {
             payment = payments.voidAuthorization(orderId, idempotencyKey + ":void");
         }
         return applyPayment(orderId, payment);
+    }
+
+    private OrderViewResponse.Order completeOrderProcess(UUID orderId, PaymentResponse payment, OrderState state) {
+        PurchaseOrder order = requireOrder(orderId);
+        PaymentProcessOutcome outcome = payment.state() == PaymentState.CAPTURED
+                ? PaymentProcessOutcome.PAID
+                : state == OrderState.CANCEL_PENDING ? PaymentProcessOutcome.CANCELLED
+                        : PaymentProcessOutcome.FAILED;
+        paymentProcess.schedule(orderId, payment.attemptId(), outcome,
+                order.source() == OrderSource.CAMPAIGN, clock.instant());
+        paymentProcess.process(orderId);
+        return find(orderId);
     }
 
     private OrderViewResponse.Order cancelWithoutPayment(UUID orderId) {

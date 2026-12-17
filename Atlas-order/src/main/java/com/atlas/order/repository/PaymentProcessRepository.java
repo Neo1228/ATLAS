@@ -68,6 +68,26 @@ public class PaymentProcessRepository {
                 """, stepBit, Timestamp.from(now), orderId, leaseToken) == 1;
     }
 
+    public boolean defer(UUID orderId, UUID leaseToken, String errorCode, Instant nextAttemptAt, Instant now) {
+        return jdbc.update("""
+                UPDATE order_payment_process
+                SET lease_token = NULL, lease_until = NULL, next_attempt_at = ?,
+                    attempts = GREATEST(attempts - 1, 0), last_error_code = ?, updated_at = ?
+                WHERE order_id = ? AND status = 'PENDING' AND lease_token = ?
+                """, Timestamp.from(nextAttemptAt), errorCode, Timestamp.from(now), orderId, leaseToken) == 1;
+    }
+
+    /** provider 결과가 취소에서 결제 완료로 뒤집혔을 때 아직 단계를 적용하지 않은 process만 목표를 바꾼다. */
+    public boolean replan(UUID orderId, UUID leaseToken, UUID attemptId, PaymentProcessOutcome outcome,
+            int requiredSteps, Instant now) {
+        return jdbc.update("""
+                UPDATE order_payment_process
+                SET outcome = ?, required_steps = ?, attempt_id = COALESCE(attempt_id, ?),
+                    completed_steps = 0, updated_at = ?
+                WHERE order_id = ? AND status = 'PENDING' AND lease_token = ? AND completed_steps = 0
+                """, outcome.name(), requiredSteps, attemptId, Timestamp.from(now), orderId, leaseToken) == 1;
+    }
+
     public boolean markDone(UUID orderId, UUID leaseToken, Instant now) {
         return jdbc.update("""
                 UPDATE order_payment_process

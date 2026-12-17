@@ -20,7 +20,9 @@
    - `lease_token`, `lease_until`, `attempts`, `next_attempt_at`, `last_error_code`로 fencing과 재시도 관리
    - 이미 예약된 process의 `outcome`은 바꾸지 않고 `attempt_id`는 NULL에서만 채우며 `required_steps`는 합집합으로 늘리기만 함
    - `claim`은 `next_attempt_at <= now`인 PENDING 행만 claim해 backoff 우회 차단
-2. 단계는 `SETTLEMENT`, `INVENTORY`, `ADMISSION`, `FINALIZE`, `OWNER_APPLIED`로 분리
+2. 단계는 `PROVIDER_VOID`, `SETTLEMENT`, `INVENTORY`, `ADMISSION`, `FINALIZE`, `OWNER_APPLIED`로 분리
+   - `PROVIDER_VOID`는 취소·실패로 닫는 활성 authorization을 provider에서 해제하고 pending이면 `PROVIDER_VOID_PENDING` defer로 재시도
+   - `PROVIDER_VOID` 실행 중 캡처가 이미 확정됐으면 완료 단계 0인 process를 `PAID`로 다시 계획
    - 각 단계는 owning 모듈의 공개 계약을 자기 transaction에서 호출
    - `FINALIZE`만 주문 local transaction으로 주문 상태와 fulfillment 갱신
    - settlement는 `(orderId, attemptId)` 멱등 계약, inventory는 reservation 상태 전이 멱등, admission은 slot release 멱등, owner 적용은 attempt 상태 확인으로 반복 실행 흡수
@@ -39,6 +41,8 @@
 | process 활성화 + 정상 결제 | settlement, inventory, admission, finalize, owner 적용 순서 실행 후 DONE 기록 |
 | 단계 예외 | PENDING과 lease 해제, 지수 backoff로 다음 시도 예약 |
 | lease 상실 | 다른 작업자 claim 후 기존 작업자 완료 표시 거부 |
+| 결제 시도가 있는 취소 | `PROVIDER_VOID`에서 provider void, pending이면 defer, voided 뒤 inventory, admission, finalize |
+| 취소·실패 중 캡처 확정 | 완료 단계 0인 process를 `PAID`로 다시 계획 |
 | 최대 시도 초과 | FAILED로 남기고 운영 확인 대상 |
 | 이미 DONE이거나 다른 outcome으로 재예약 | 기존 outcome과 단계 완료 기록 유지, 덮어쓰기 차단 |
 | flag false | 기존 단일 transaction 경로 사용 |
@@ -56,6 +60,7 @@
 - 기본 활성화는 `BuyerFlowIntegrationTest`와 `OrderPaymentProcessIntegrationTest`에서 검증
 - checkout 다중 주문 결제는 기존 경로 유지
 - checkout 다중 주문 결제, 환불, payment command outbox와 Kafka consumer 전환은 후속 P2 작업
+- 결제 시도가 있는 주문 취소 provider void 경계 포함, provider 결과 불명은 `PROVIDER_VOID_PENDING`과 복구 job으로 수렴
 - 공유 transaction 제거의 첫 단계이며, 이벤트 버스 기본 경로 승격이나 물리 DB 분리 의미 아님
 
 ## 대안
@@ -69,6 +74,7 @@
 ## 검증
 
 - `OrderPaymentProcessIntegrationTest`: capture 정상 완료와 멱등 재호출, backoff 중 재진입 차단, 완료 표시 상실 가정 재실행의 원장 중복 0, outcome 덮어쓰기 차단, 단계 실패 후 PENDING 복구, 취소 시 inventory 해제와 finalize 검증
+- `OrderCancelProviderVoidIntegrationTest`: provider void pending defer와 재개, 캡처 확정 경쟁에서 PAID 재계획 검증
 - `BuyerFlowIntegrationTest`: 결제 제출·재조정과 기존 주문 흐름 회귀 검증
 - `./gradlew :Atlas-order:compileJava :atlas-application:compileJava :Atlas-order:checkstyleMain :atlas-application:checkstyleMain` 통과
 - 전체 회귀와 장애·부하 검증은 PR CI와 후속 P2 회차에서 기록

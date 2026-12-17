@@ -17,6 +17,8 @@ import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.repository.PaymentProcessRepository;
 import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderPaymentProcessService;
+import com.atlas.payment.dto.response.PaymentResponse;
+import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.settlement.service.SettlementService;
@@ -44,8 +46,10 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
     static final int STEP_ADMISSION = 4;
     static final int STEP_FINALIZE = 8;
     static final int STEP_OWNER_APPLIED = 16;
+    static final int STEP_PROVIDER_VOID = 32;
 
     private enum Step {
+        PROVIDER_VOID(STEP_PROVIDER_VOID),
         SETTLEMENT(STEP_SETTLEMENT),
         INVENTORY(STEP_INVENTORY),
         ADMISSION(STEP_ADMISSION),
@@ -105,15 +109,32 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
 
     @Override
     public void schedule(UUID orderId, UUID attemptId, PaymentProcessOutcome outcome, boolean campaign, Instant now) {
-        int required = STEP_FINALIZE | STEP_INVENTORY;
-        if (outcome == PaymentProcessOutcome.PAID) required |= STEP_SETTLEMENT;
-        if (campaign) required |= STEP_ADMISSION;
-        if (attemptId != null) required |= STEP_OWNER_APPLIED;
+        int required = requiredSteps(orderId, attemptId, outcome, campaign);
         if (!processes.schedule(orderId, attemptId, outcome, required, now)) {
             processes.find(orderId).filter(existing -> existing.outcome() != outcome).ifPresent(existing ->
                     LOGGER.warn("Order payment process ignores conflicting outcome orderId={} existingOutcome={} newOutcome={}",
                             orderId, existing.outcome(), outcome));
         }
+    }
+
+    private int requiredSteps(UUID orderId, UUID attemptId, PaymentProcessOutcome outcome, boolean campaign) {
+        int required = STEP_FINALIZE | STEP_INVENTORY;
+        if (outcome == PaymentProcessOutcome.PAID) {
+            required |= STEP_SETTLEMENT;
+        } else if (attemptId != null && providerVoidRequired(orderId)) {
+            required |= STEP_PROVIDER_VOID;
+        }
+        if (campaign) required |= STEP_ADMISSION;
+        if (attemptId != null) required |= STEP_OWNER_APPLIED;
+        return required;
+    }
+
+    private boolean providerVoidRequired(UUID orderId) {
+        PaymentResponse payment = payments.find(orderId);
+        return payment != null && (payment.authorizationActive()
+                || payment.state() == PaymentState.VOID_PENDING || payment.state() == PaymentState.AUTHORIZATION_PENDING
+                || payment.state() == PaymentState.AUTHORIZED || payment.state() == PaymentState.CAPTURE_PENDING
+                || payment.state() == PaymentState.UNKNOWN);
     }
 
     @Override
@@ -137,6 +158,14 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
                 return processes.markDone(orderId, leaseToken, clock.instant());
             }
             return false;
+        } catch (ProviderVoidPendingException deferred) {
+            processes.defer(orderId, leaseToken, "PROVIDER_VOID_PENDING",
+                    clock.instant().plus(retryBase), clock.instant());
+            return false;
+        } catch (ProviderOutcomeChangedException changed) {
+            processes.defer(orderId, leaseToken, "PROVIDER_OUTCOME_" + changed.outcome(), clock.instant(),
+                    clock.instant());
+            return process(orderId);
         } catch (RuntimeException failure) {
             recordFailure(record, leaseToken, failure);
             return false;
@@ -165,6 +194,7 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
 
     private void execute(PaymentProcessRecord record, Step step) {
         switch (step) {
+            case PROVIDER_VOID -> resolveProviderVoid(record);
             case SETTLEMENT -> recordSettlement(record);
             case INVENTORY -> changeInventory(record);
             case ADMISSION -> releaseAdmission(record.orderId());
@@ -173,6 +203,44 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
                 if (record.attemptId() != null) payments.markOwnerApplied(record.attemptId());
             }
         }
+    }
+
+    /** 취소·실패로 닫는 authorization을 provider에서 해제하고 캡처 경쟁이 이기면 PAID로 다시 계획한다. */
+    private void resolveProviderVoid(PaymentProcessRecord record) {
+        if (record.attemptId() == null) throw new ProviderVoidPendingException();
+        String key = "order-process-void:" + record.orderId() + ":" + record.attemptId();
+        PaymentResponse payment = payments.reconcileForCancellation(record.orderId(), key + ":reconcile");
+        if (payment.state() == PaymentState.CAPTURED) {
+            replanPaid(record);
+        }
+        if (payment.state() == PaymentState.AUTHORIZED
+                || (payment.state() == PaymentState.DECLINED && payment.authorizationActive())) {
+            payment = payments.voidAuthorization(record.orderId(), key + ":void");
+            if (payment.state() == PaymentState.CAPTURED) {
+                replanPaid(record);
+            }
+        }
+        if (payment.authorizationActive()
+                || payment.state() == PaymentState.VOID_PENDING
+                || payment.state() == PaymentState.AUTHORIZATION_PENDING
+                || payment.state() == PaymentState.AUTHORIZED
+                || payment.state() == PaymentState.CAPTURE_PENDING
+                || payment.state() == PaymentState.UNKNOWN) {
+            throw new ProviderVoidPendingException();
+        }
+    }
+
+    private void replanPaid(PaymentProcessRecord record) {
+        PurchaseOrder order = orders.findById(record.orderId())
+                .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Order not found"));
+        UUID leaseToken = record.leaseToken();
+        int required = requiredSteps(record.orderId(), record.attemptId(), PaymentProcessOutcome.PAID,
+                order.source() == OrderSource.CAMPAIGN);
+        if (leaseToken == null || !processes.replan(record.orderId(), leaseToken, record.attemptId(),
+                PaymentProcessOutcome.PAID, required, clock.instant())) {
+            throw new OrderException(OrderException.Code.CONFLICT, "Order process outcome cannot change after steps");
+        }
+        throw new ProviderOutcomeChangedException("PAID");
     }
 
     private void recordSettlement(PaymentProcessRecord record) {
@@ -233,6 +301,22 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
                 fulfillment.initialize(record.orderId());
             }
         });
+    }
+
+    private static final class ProviderVoidPendingException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    private static final class ProviderOutcomeChangedException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        ProviderOutcomeChangedException(String outcome) {
+            super(outcome);
+        }
+
+        String outcome() {
+            return getMessage();
+        }
     }
 
     private void recordFailure(PaymentProcessRecord record, UUID leaseToken, RuntimeException failure) {

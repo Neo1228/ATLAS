@@ -307,6 +307,7 @@
 | D-295 | ✓ 확정 | checkout 결제 결과 적용에 `checkout_payment_process` 영속 process manager 도입. settlement, remote claim, remote release, inventory, coupon, finalize, owner 적용을 local transaction 단계로 분리하고 remote claim·release 대기와 defer, 비캡처 terminal finalize 처리 | [ADR-0208](../02-decisions/adr/ADR-0208-checkout-payment-result-process-manager.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 | D-296 | ✓ 확정 | 환불 결제 결과 적용에 `refund_payment_process` 영속 process manager 도입. 재고 복원, 원격 재입고 staging, 정산 환불 기록, 환불 상태, 요약, 실패 예약 해제, owner 적용을 local transaction 단계로 분리하고 재고 복원 idempotency key와 기본 활성 rollout flag 적용 | [ADR-0209](../02-decisions/adr/ADR-0209-refund-payment-result-process-manager.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 | D-297 | ✓ 확정 | PayPal provider 조정 기록 transaction과 주문 원장 반영을 분리하고 POSTING 조정을 payment recovery poll에서 재시도. webhook·pull 기록을 먼저 commit한 뒤 `applyProviderAdjustment` 실행 | [ADR-0210](../02-decisions/adr/ADR-0210-provider-adjustment-recovery-boundary.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
+| D-298 | ✓ 확정 | 주문, checkout 취소의 provider authorization void를 process manager `PROVIDER_VOID` 단계로 전환. pending defer, 캡처 경쟁 시 완료 단계 0인 process의 PAID 재계획, lease, backoff 재개 적용 | [ADR-0207](../02-decisions/adr/ADR-0207-order-payment-result-process-manager.md), [ADR-0208](../02-decisions/adr/ADR-0208-checkout-payment-result-process-manager.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 
 <!-- markdownlint-disable MD033 -->
 
