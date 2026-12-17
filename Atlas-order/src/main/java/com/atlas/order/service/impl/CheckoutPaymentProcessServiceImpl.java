@@ -125,7 +125,11 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
             if (remote) required |= STEP_REMOTE_CLAIM;
         }
         if (attemptId != null) required |= STEP_OWNER_APPLIED;
-        processes.schedule(checkoutId, attemptId, outcome, required, now);
+        if (!processes.schedule(checkoutId, attemptId, outcome, required, now)) {
+            processes.find(checkoutId).filter(existing -> existing.outcome() != outcome).ifPresent(existing ->
+                    LOGGER.warn("Checkout payment process ignores conflicting outcome checkoutId={} existingOutcome={} newOutcome={}",
+                            checkoutId, existing.outcome(), outcome));
+        }
     }
 
     @Override
