@@ -48,7 +48,9 @@
 - [Azure Saga pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/saga): 단계별 local transaction, retryable idempotent transaction, 보상과 모니터링 요구
 - [Temporal idempotency](https://temporal.io/blog/idempotency-and-durable-execution): at-least-once activity 재시도에서 business idempotency key와 unique operation table 요구
 - [Microservices.io transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html): outbox relay 중복 전달과 consumer 멱등 요구
-- 적용: PayPal capture 이전은 보상 가능 단계, capture는 pivot, capture 뒤는 idempotent retryable 단계. 각 단계는 효과 뒤 `complete_step` 전 crash 시에도 재실행 가능해야 하며 process key와 outcome은 idempotency key처럼 고정.
+- 적용: PayPal capture 이전은 보상 가능 단계, capture는 pivot, capture 뒤는 idempotent retryable 단계
+- 각 단계는 효과 뒤 `complete_step` 전 crash 시에도 재실행 필요
+- process key와 outcome은 idempotency key처럼 고정
 
 - 주문 단일 결제 결과의 `OrderServiceImpl.applyPayment` 경로 대상
 - 기본 활성화는 `BuyerFlowIntegrationTest`와 `OrderPaymentProcessIntegrationTest`에서 검증
