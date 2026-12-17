@@ -69,13 +69,13 @@ public class CheckoutPaymentProcessRepository {
                 """, stepBit, Timestamp.from(now), checkoutId, leaseToken) == 1;
     }
 
-    public boolean defer(UUID checkoutId, UUID leaseToken, Instant nextAttemptAt, Instant now) {
+    public boolean defer(UUID checkoutId, UUID leaseToken, String errorCode, Instant nextAttemptAt, Instant now) {
         return jdbc.update("""
                 UPDATE checkout_payment_process
                 SET lease_token = NULL, lease_until = NULL, next_attempt_at = ?,
-                    attempts = GREATEST(attempts - 1, 0), last_error_code = 'REMOTE_CLAIM_PENDING', updated_at = ?
+                    attempts = GREATEST(attempts - 1, 0), last_error_code = ?, updated_at = ?
                 WHERE checkout_id = ? AND status = 'PENDING' AND lease_token = ?
-                """, Timestamp.from(nextAttemptAt), Timestamp.from(now), checkoutId, leaseToken) == 1;
+                """, Timestamp.from(nextAttemptAt), errorCode, Timestamp.from(now), checkoutId, leaseToken) == 1;
     }
 
     public boolean abandon(UUID checkoutId, UUID leaseToken, String errorCode, Instant now) {
