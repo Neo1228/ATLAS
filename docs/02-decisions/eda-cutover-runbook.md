@@ -17,7 +17,7 @@
 | 1 | 환불 command outbox | `ATLAS_REFUND_OUTBOX_ENABLED`(false), relay와 consumer flag | flag false |
 | 2 | 환불 결과 event | `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`(false) | flag false |
 | 3 | 환불 준비 분리 | `ATLAS_REFUND_PREPARATION_ENABLED`(false), worker flag | flag false |
-| 4 | checkout, order, refund process manager | `ATLAS_CHECKOUT_PAYMENT_PROCESS_ENABLED` 등(true) | flag false |
+| 4 | checkout, order, refund process manager | `ATLAS_CHECKOUT_PAYMENT_PROCESS_ENABLED` 등(yml 기본 true, 시험 기본 false) | flag false, 위 gate 결과로 cutover 보류 |
 | 5 | SKU 재고 pool outbox | `ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_ENABLED`(false), worker flag | flag false 뒤 미처리 outbox 행의 worker 처리 완료 확인 |
 
 ## 경계마다 반복하는 절차
@@ -52,6 +52,25 @@
 | worker crash와 lease 만료 | `ProductInventoryPoolOutboxCrashIntegrationTest` | 통합 시험 통과, 후속 worker 인수와 중복 완료 0건 |
 | DB 장애, rebalance | 미실행 | 실제 stack 실행과 GUI 증거 필요 |
 | rollback 중 재시작 | 미실행 | 실제 stack 실행 필요 |
+
+## cutover gate 실행 결과
+
+- 방법: 변경 0건 코드에서 `ATLAS_CHECKOUT_PAYMENT_PROCESS_ENABLED`, `ATLAS_ORDER_PAYMENT_PROCESS_ENABLED`, `ATLAS_REFUND_PAYMENT_PROCESS_ENABLED`를 true로 두고 통합 시험 실행
+  - 테스트 `application.yml`이 main 설정을 가리므로 시험의 기본 경로는 flag false(기존 동기 경로)
+  - old path 삭제 실험은 같은 실패 집합을 낸 뒤 폐기, 삭제 변경 0건 반영
+- 결과: 5개 시험 클래스 72건 중 16건 실패, 전체 suite 1,175건 중 삭제 실험 기준 37건 실패
+
+| 시험 | 실패 | 해석 |
+|---|---|---|
+| `SagaCrashLocalInventoryIntegrationTest` | 12건 | crash 지점 뒤 `V1_WORKERS_ONLY`에서 `paid=false but captured=true`, checkout 미종결, 장부 journal 0건 |
+| `SagaCrashRemoteLocationIntegrationTest` | 19건(전체 suite 실행 기준) | 같은 유형의 미수렴 crash 지점 |
+| `ConcurrentRefundMoneyInvariantIntegrationTest` | 1건 | 32 racer 중 주문을 닫는 요청이 1건이어야 하나 7건 |
+| `CheckoutBuyerHoldLimitIntegrationTest` | 1건 | 취소 반복 한도가 기존 경로와 다르게 적용 |
+| `BuyerFlowIntegrationTest` | 1건 | fulfillment 삽입 실패 시 기존은 5xx 후 재조정, process는 200 응답 |
+| `SettlementLedgerIntegrationTest` | 1건 | 둘째 ledger entry 실패 시 기존의 전체 rollback 계약과 다름 |
+
+- 판정: shadow와 invariant 위반 1건 이상, 조건표에 따라 cutover 중지와 old path 유지
+- 후속: 각 실패의 원인 확정, 수정, 같은 시험 재통과 뒤 flag 기본값과 old path 삭제 재검토
 
 ## 증거 상태
 
