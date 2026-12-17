@@ -7,6 +7,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderService {
+    /** 주어진 ticket 중 주문이 참조하는 ticket id. 읽기 전용이며 admission 정리가 삭제 대상에서 제외할 때 쓴다. */
+    List<UUID> referencedTicketIds(Collection<UUID> ticketIds);
+
     int expireDueOrders();
     OrderViewResponse.Order startCheckout(UUID campaignId, UUID ticketId);
     OrderViewResponse.Order submitPayment(UUID orderId);

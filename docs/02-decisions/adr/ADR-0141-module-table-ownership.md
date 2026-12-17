@@ -39,7 +39,7 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
 ### 읽기 예외
 
 - 2026-12-08 기준 0건
-- `admission` 정리 query: application `AdmissionTombstonePurgeRepository`로 이동, `purchase_order` 참조
+- `admission` 정리 query: [ADR-0216](ADR-0216-remaining-boundary-classification-and-execution-units.md)으로 `AdmissionTombstoneService`와 `OrderService.referencedTicketIds` 계약 분리, application 예외 0건
 - `payment` report 대사 query: application `PayPalReportMatchRepository`로 이동, `order_refund_request` 참조
 - domain module의 다른 domain table 직접 read 0건
 
@@ -47,7 +47,7 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
 
 | table | 이유 |
 |---|---|
-| `admission_ticket` | order 참조 확인 tombstone purge, 두 table read·delete 한 transaction |
+| 0건 | ADR-0216으로 `admission_ticket` 예외 삭제 |
 
 - `payment_provider_reconciliation_checkpoint`와 `order_inventory_webhook_outbox` 데이터 접근은 각각 `Atlas-payment`, `Atlas-order` 저장소·서비스 계약으로 이동해 application write 예외에서 제외
 

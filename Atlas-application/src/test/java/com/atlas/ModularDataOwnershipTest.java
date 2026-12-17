@@ -42,13 +42,10 @@ class ModularDataOwnershipTest {
     /** 별도 DB의 SQL만 담은 저장소 파일과 그 scope. 같은 모듈의 나머지 파일은 app scope다. */
     private static final Map<String, String> READ_MODEL_SOURCES = Map.of(
             "PostgresProductSearchRepository.java", "search", "SettlementProjectionRepository.java", "projection");
-    /** application이 조립·유지보수 책임으로 직접 쓰는 domain table. 새 항목은 ADR-0141에 이유를 먼저 적는다. */
-    private static final Map<String, String> APPLICATION_WRITE_EXCEPTIONS = Map.of(
-            "admission_ticket", "ADR-0088/ADR-0141 tombstone purge");
-    /** application이 직접 읽는 domain table 예외. 빈 문자열은 허용하지 않는다. */
-    private static final Map<String, String> APPLICATION_READ_EXCEPTIONS = Map.of(
-            "admission_ticket", "ADR-0141 tombstone purge: 만료 ticket 후보 선택",
-            "purchase_order", "ADR-0141 tombstone purge: 주문 참조 확인");
+    /** application이 조립·유지보수 책임으로 직접 쓰는 domain table. ADR-0216로 예외가 사라졌으며 새 항목은 허용하지 않는다. */
+    private static final Map<String, String> APPLICATION_WRITE_EXCEPTIONS = Map.of();
+    /** application이 직접 읽는 domain table 예외. ADR-0216로 비웠으며 새 항목은 허용하지 않는다. */
+    private static final Map<String, String> APPLICATION_READ_EXCEPTIONS = Map.of();
 
     @Test
     void everyCreatedTableHasOneOwnerAndEachRuleMatchesATable() throws IOException {

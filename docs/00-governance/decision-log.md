@@ -314,6 +314,7 @@
 | D-302 | ✓ 확정 | 환불 결과 outbox 미전달과 주문 환불 불일치를 기존 reconciliation scanner의 shadow 검사로 기록 | [ADR-0214](../02-decisions/adr/ADR-0214-refund-result-event-shadow-reconciliation.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 | D-303 | ✓ 확정 | 결제 준비를 order transaction 밖으로 옮기고 SKU 재고 pool 생성을 옵트인 outbox로 분리 | [ADR-0215](../02-decisions/adr/ADR-0215-checkout-prepare-and-sku-pool-transaction-split.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 | D-305 | ✓ 확정 | EDA cutover를 경계별 flag와 rollback, 대사 통과 조건으로 수행하고 실행 증거 없는 항목은 미실행 표기 | [ADR-0217](../02-decisions/adr/ADR-0217-eda-cutover-and-rollback-procedure.md), [#1364](https://github.com/Neo1228/ATLAS/issues/1364) |
+| D-304 | ✓ 확정 | 잔여 경계 분류, admission tombstone 정리의 교차 소유 SQL 제거, application 직접 접근 예외 0건 | [ADR-0216](../02-decisions/adr/ADR-0216-remaining-boundary-classification-and-execution-units.md), [#1363](https://github.com/Neo1228/ATLAS/issues/1363) |
 
 <!-- markdownlint-disable MD033 -->
 

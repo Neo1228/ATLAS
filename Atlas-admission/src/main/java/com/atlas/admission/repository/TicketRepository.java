@@ -3,6 +3,7 @@ package com.atlas.admission.repository;
 import com.atlas.admission.model.TicketStatus;
 import com.atlas.admission.persistence.entity.QueueTicket;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -58,4 +59,18 @@ public interface TicketRepository extends JpaRepository<QueueTicket, UUID> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update QueueTicket t set t.status = :status, t.checkoutSlotHeld = false, t.expiresAt = null where t.ticketId = :ticketId and t.campaignId is null")
     int releaseHotSkuSlot(@Param("ticketId") UUID ticketId, @Param("status") TicketStatus status);
+
+    /** 종료됐고 checkout을 시작한 적 없는 오래된 ticket 후보. 주문 참조는 호출자가 다른 module 계약으로 걸러낸다. */
+    @Query(value = "SELECT ticket_id FROM admission_ticket WHERE status IN ('EXPIRED', 'CHECKOUT_FAILED')"
+            + " AND checkout_started_at IS NULL AND created_at < :createdBefore"
+            + " ORDER BY created_at, ticket_id LIMIT :limit", nativeQuery = true)
+    List<UUID> findTombstoneCandidates(@Param("createdBefore") Instant createdBefore, @Param("limit") int limit);
+
+    /** 후보 조건을 삭제 시점에 다시 확인하고, 잠긴 행은 건너뛴다. */
+    @Modifying
+    @Query(value = "DELETE FROM admission_ticket WHERE ticket_id IN ("
+            + "SELECT ticket_id FROM admission_ticket WHERE ticket_id IN (:ticketIds)"
+            + " AND status IN ('EXPIRED', 'CHECKOUT_FAILED') AND checkout_started_at IS NULL"
+            + " FOR UPDATE SKIP LOCKED)", nativeQuery = true)
+    int deleteTombstones(@Param("ticketIds") Collection<UUID> ticketIds);
 }
