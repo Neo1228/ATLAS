@@ -1,6 +1,6 @@
 # EDA P1 shadow 대사와 경로별 승격 기준
 
-- 상태: 관측 계약 구현, 기본 경로 승격 전
+- 상태: 관측 계약 구현, P1 shadow·장애 회차 검증 완료, 기본 경로 승격 0건(옵트인 유지)
 - 날짜: 2026-12-17
 - 관련: [#1361](https://github.com/Neo1228/ATLAS/issues/1361), [#1359](https://github.com/Neo1228/ATLAS/issues/1359), [ADR-0206](adr/ADR-0206-eda-transition-program-and-boundaries.md), [ADR-0167](adr/ADR-0167-settlement-projection-event-driven.md), [ADR-0168](adr/ADR-0168-catalog-search-read-model-event-sync.md), [ADR-0169](adr/ADR-0169-notification-kafka-consumer-group.md), [ADR-0187](adr/ADR-0187-eda-event-contract-dlq-replay-and-owner-reads.md), [ADR-0188](adr/ADR-0188-eda-polling-ordering-dlq-retry-and-schema-contracts.md)
 - 정본 연결: [EDA 전환 배포 경계와 기준선](eda-transition-boundaries.md), [EDA 이벤트 계약 목록](eda-event-contracts.md), [도메인별 처리 순서와 조회 최신성](domain-ordering-and-freshness.md)
@@ -51,15 +51,20 @@
 | 승격 후 오류율, p95, 처리량이 기존 기준선을 유의하게 악화 | 즉시 rollback flag로 이전 경로 복귀하고 원인, 기간, 데이터 정합성 기록 |
 | 경로 단순, projection 이득 미측정 | DB와 소비자 인프라 추가 없이 옵트인 유지 |
 
-## 이번 변경 범위와 남은 검증
+## 이번 변경 범위와 P1 검증 결과
 
 - 구현
   - 경로별 oldest age gauge와 정산 drift row gauge 추가
   - DLQ record 수와 가장 오래된 record 나이 metric poller 추가. 기본 비활성
   - Grafana EDA health dashboard와 relay, DLQ 경보 추가
   - 기존 통합 시험에 새 gauge와 경계 query 검증 추가
-- 남은 검증
-  - event-platform Docker stack에서 duplicate 3,000건 replay, 역순 전달, consumer 중지와 재개, rebalance, broker pause, poison, DLQ replay 회차 실측
-  - 각 경로 shadow 불일치 수, lag p99, oldest age, 처리율, 오류율 기록
-  - 경로별 기본 경로 승격 여부 결정. 이번 변경의 기본값 변경 0건
-- GUI 캡처와 부하 회차는 event-platform stack 실행 결과가 필요한 별도 증거, 이 문서의 수치는 실행 측정 아님
+- 검증 결과
+  - 알림·감사: duplicate 3,000, 역순 replay 1,000, consumer 중지·재개, rebalance, broker pause, poison·DLQ replay에서 mismatch 0·중복 0·누락 0. DLQ record 5건과 DLQ oldest age 72초를 실제 Grafana 패널로 확인
+  - 정산 투영: EXP-189 F1~F4 (duplicate 3,000, 역순 7,900, consumer 90초 중지, broker 120초 중지) 판매자 불일치 0·drift 0
+  - 상품 검색: EXP-190 H4·H5 (duplicate 500, 역순 12,980, broker 55.6초 중지, indexer 중지) 저장소 불일치 0
+  - 예약 이벤트: lease token fencing, publish 실패 cursor 유지, consumer cursor·group 독립성, 상태 전이당 event 1건 계약 시험 통과. 운영 consumer 기본 경로 0건
+- 판정
+  - 알림·감사, 정산 투영, 상품 검색, 예약 이벤트 모두 옵트인 유지. Kafka 기본 경로 승격 0건, production 기본값 변경 0건
+  - 알림·감사: EXP-191 clean peak lag p99 10초 기준 초과, H9 미통과, burst 120초 초과 잔존
+  - 정산 투영: ADR-0167 기본 경로 전환 검토 조건 미충족, 상품 검색: EXP-190 H2·H1 미통과, 예약 이벤트: 운영 consumer 미도입
+- 상세 수치와 GUI 캡처: [EXP-230](../03-experiments/EXP-230-eda-p1-shadow-reconciliation.md)

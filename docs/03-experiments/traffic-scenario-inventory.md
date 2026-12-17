@@ -202,12 +202,13 @@
 | [EXP-227-approval-reentry.md](EXP-227-approval-reentry.md) | - | - | - | - | S0/P0 | yes | 기능·장애 검증, 부하 실측 0건과 용량 주장 미해당 |
 | [EXP-228-ledger-audit-contention.md](EXP-228-ledger-audit-contention.md) | 예비 40건/초, 매입과 환불 1:1(추정) | 앱 1, 2, 4대, 앱당 실행 스레드 40개(추정) | 예열 30초 + 도착 65초 + 추적 30초(추정) | 분개 2.2만, 22.2만, 100만 건, 판매자 100명(추정) | - | yes | 소형 거래 확정과 부분 게시 검증. 전용 자원 미달로 9셀 부하 미측정 |
 | [EXP-229-fx-freshness-handoff.md](EXP-229-fx-freshness-handoff.md) | N/A: 단위 계약 검증, 운영 요청률 미측정 | 가상 시계 독자 8개와 갱신자 1개 | 세대 교체 1,000회, 두 앱 비교 0회 | 17,200원, 1,332.4원/USD 및 1,340원/USD | S0/P0 | yes | 타 Testcontainer로 전용 실행 차단, 실제 DB 경합과 부하 6쌍 미실행 |
+| [EXP-230-eda-p1-shadow-reconciliation.md](EXP-230-eda-p1-shadow-reconciliation.md) | 알림 100건/s + 감사 100건/s, duplicate 3,000건 replay | 앱 JVM 2대, consumer JVM 3대+rebalance 1대, consumer thread 1 | dup 10초, reverse 10초, stop-resume 20초, rebalance 40초, broker 40초(중지 20초), poison 30초 | 계정 50,000개, 알림·감사 각 1,000~4,000건 | S0/P0 | yes | P1 shadow·장애 검증, steady 최대 처리량·운영 SLO 측정 아님 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 194 |
+| 실험 파일 | 195 |
 | rate 미기록 | 97 |
 | VU/thread 미기록 | 77 |
 | 가정/공식 절 미기재 | 0 |
