@@ -326,13 +326,24 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             // 재시도 가능한 코드는 상태를 바꾸지 않고 그대로 올려, 같은 반품 검수를 다시
             // 호출하면 새 송금 시도가 나가게 한다.
             if (!isRetryableProviderFailure(exception)) {
+                boolean[] processManaged = {false};
                 transactions.execute(status -> {
                     refunds.updatePaymentStatus(reserved.refundId(), OrderRefundPaymentStatus.FAILED);
-                    settlement.releaseRefundReservation(new SettlementPostingRequest.Refund(
-                            reserved.orderId(), reserved.refundId(), reserved.sellerId(),
-                            reserved.recordedAmountWon()));
+                    UUID operationId = refunds.paymentOperationId(reserved.refundId()).orElse(null);
+                    if (refundProcess != null && refundProcess.enabled() && operationId != null) {
+                        refundProcess.schedule(reserved.refundId(), operationId,
+                                OrderRefundPaymentStatus.FAILED, clock.instant());
+                        processManaged[0] = true;
+                    } else {
+                        settlement.releaseRefundReservation(new SettlementPostingRequest.Refund(
+                                reserved.orderId(), reserved.refundId(), reserved.sellerId(),
+                                reserved.recordedAmountWon()));
+                    }
                     return null;
                 });
+                if (processManaged[0]) {
+                    refundProcess.process(reserved.refundId());
+                }
             }
             throw exception;
         }
