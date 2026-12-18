@@ -5,6 +5,23 @@ x-label: &label
   labels:
     atlasexp: ${ATLAS_EXP_TAG:-paypal-real-load}
 
+x-kafka3-env: &kafka3-env
+  KAFKA_HEAP_OPTS: -Xms192m -Xmx384m
+  CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,HOST://:9094
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka1:9093,2@kafka2:9093,3@kafka3:9093
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
 services:
   app-postgres:
     <<: *label
@@ -51,6 +68,71 @@ services:
       interval: 3s
       timeout: 10s
       retries: 40
+
+  # dbpartition 단계(EXP-237) 전용: 앱 JVM 과 app-postgres 사이에 끼어 네트워크 단절(hang)을 만든다.
+  # 앱 ATLAS_DB_URL 은 이 proxy 의 호스트 포트(TOXI_DB_PORT)로 가고, proxy(frontend)는 app-postgres:5432 로 보낸다.
+  # proxy 생성과 toxic 주입은 run-local.sh 와 load-flow.mjs 가 toxiproxy API 로 한다.
+  toxiproxy:
+    <<: *label
+    profiles: ["dbpartition"]
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    ports:
+      - "127.0.0.1:${TOXI_API_PORT:-19880}:8474"
+      - "127.0.0.1:${TOXI_DB_PORT:-19844}:18443"
+
+  # KAFKA_BROKERS=3(EXP-237) 전용: KRaft broker 3개, 복제 계수 3, min.insync.replicas 2.
+  # 호스트 JVM 은 127.0.0.1:${KAFKA_PORT}~+2 로 붙고, broker 간 통신은 kafka1~3:9092 PLAINTEXT 다.
+  # 세 컨테이너를 같은 compose project 에 두면 docker DNS 로 kafka1/kafka2/kafka3 이름이 잡힌다.
+  kafka1:
+    <<: *label
+    profiles: ["kafka3"]
+    image: apache/kafka:3.9.1
+    mem_limit: 640m
+    environment:
+      <<: *kafka3-env
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka1:9092,HOST://127.0.0.1:${KAFKA_PORT:-19892}
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-19892}:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 10s
+      retries: 60
+
+  kafka2:
+    <<: *label
+    profiles: ["kafka3"]
+    image: apache/kafka:3.9.1
+    mem_limit: 640m
+    environment:
+      <<: *kafka3-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka2:9092,HOST://127.0.0.1:${KAFKA_PORT2:-19893}
+    ports:
+      - "127.0.0.1:${KAFKA_PORT2:-19893}:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 10s
+      retries: 60
+
+  kafka3:
+    <<: *label
+    profiles: ["kafka3"]
+    image: apache/kafka:3.9.1
+    mem_limit: 640m
+    environment:
+      <<: *kafka3-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka3:9092,HOST://127.0.0.1:${KAFKA_PORT3:-19894}
+    ports:
+      - "127.0.0.1:${KAFKA_PORT3:-19894}:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 10s
+      retries: 60
 
   mailpit:
     <<: *label
