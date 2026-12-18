@@ -10,6 +10,8 @@
 //               중복), DB 를 비운 뒤 재색인으로 복구한다.
 //   settlement  원장 항목 쓰기 흐름(SQL 합성 분개 SETTLE_RATE 건/s + 실제 PayPal capture)을 넣는 도중 정산 투영 JVM 과 전용 DB 를 같은 방식으로
 //               정지하고 시작한다. 수렴 뒤 판매자별 합계, 항목 수, 중복, drift 를 대조한다.
+//   rollback 검색 read model rollback: 별도 role JVM 과 검색 DB 를 정지하고 원본 앱을 같은 jar 와
+//               ATLAS_CATALOG_SEARCH_READ_MODEL_ENABLED=false 로 재기동한 뒤 원본 경로 GET /api/products/search 와 DB 행·트리거 상태를 확인한다.
 // 합성 분개는 판매자 ID 를 md5 로 만든 가상 판매자 20명에게 귀속되는 SQL 픽스처이고 PayPal 을 거치지 않는다(결과 표에 따로 센다).
 // 시계: 모든 시각은 이 프로세스의 Date.now()(호스트). 비밀·승인 URL·PayPal 식별자는 출력하거나 결과 파일에 남기지 않는다.
 import { execFile, execFileSync, spawn } from 'node:child_process';
@@ -28,7 +30,7 @@ for (const name of ['BASE_URL', 'MAIL_API_URL', 'PRIVATE_DIR', 'RESULTS_DIR', 'P
 if (env.REAL_SANDBOX_OPT_IN !== 'YES') throw new Error('REAL_SANDBOX_OPT_IN=YES 가 필요하다');
 const { BASE_URL: BASE, MAIL_API_URL: MAIL, PRIVATE_DIR: PRIVATE, RESULTS_DIR, PG_CONTAINER, SEARCH_PG_CONTAINER, PROJECTION_PG_CONTAINER, KAFKA_CONTAINER } = env;
 const PHASES = (env.PHASES || 'catalog,settlement').split(',').map((s) => s.trim()).filter(Boolean);
-for (const phase of PHASES) if (!['catalog', 'settlement'].includes(phase)) throw new Error(`알 수 없는 단계: ${phase}`);
+for (const phase of PHASES) if (!['catalog', 'settlement', 'rollback'].includes(phase)) throw new Error(`알 수 없는 단계: ${phase}`);
 const PRE_PRODUCTS = Number(env.PRE_PRODUCTS || 40);
 const STREAM_RATE = Number(env.STREAM_RATE || 8);
 const SETTLE_RATE = Number(env.SETTLE_RATE || 20);
@@ -119,10 +121,30 @@ async function healthy(port, timeoutMs) {
   return false;
 }
 async function bootRole(role) {
+  const already = listenerPid(role.port);
+  if (already) return { bootMs: null, reused: true };
   startRoleJvm(role);
   const startedAt = Date.now();
   if (!(await healthy(role.port, 180_000))) throw new Error(`${role.name} JVM 이 180초 안에 healthy 가 되지 않았다`);
-  return Date.now() - startedAt;
+  return { bootMs: Date.now() - startedAt, reused: false };
+}
+async function stopMainApp() {
+  const pid = listenerPid(Number(env.APP_PORT));
+  if (!pid) return { pid: null, graceful: true, ms: 0 };
+  const t0 = Date.now();
+  process.kill(pid, 'SIGTERM');
+  for (let i = 0; i < 120 && alive(pid); i += 1) await sleep(250);
+  const graceful = !alive(pid);
+  if (!graceful) process.kill(pid, 'SIGKILL');
+  return { pid, graceful, ms: Date.now() - t0 };
+}
+function spawnMainApp(extraEnvLine) {
+  const out = openSync(`${PRIVATE}/application-rollback.log`, 'a', 0o600);
+  const extra = `${env.APP_EXTRA_ENV ?? ''} ${extraEnvLine}`.trim();
+  const child = spawn('bash', [`${ROOT}load-tests/paypal-real-fault/start-app.sh`], { env: { ...env, APP_EXTRA_ENV: extra }, stdio: ['ignore', out, out], detached: true });
+  child.unref();
+  writeFileSync(`${PRIVATE}/main-app-rollback.pid`, String(child.pid), { mode: 0o600 });
+  return child.pid;
 }
 const listenerPid = (port) => { try { return Number(execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim().split('\n')[0]); } catch { return null; } };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -522,6 +544,82 @@ async function phaseCatalog() {
   return { bootMs, base: { writes: stat(base.map((b) => b.ms)), converge: (baseConv.at - baseLastWrite) / 1000, metrics: baseMetrics }, scenario: { ...scenario, writes: undefined, stats }, control: { stats: controlStats, checkoutMs: controlCheckout?.totalMs ?? null }, checkout, reindex: { first: r1, second: r2 } };
 }
 
+// ---------- 단계 3: 검색 read model rollback ----------
+async function phaseRollback() {
+  const role = ROLES.catalog;
+  const products = Number(env.ROLLBACK_PRODUCTS || 12);
+  const startedAt = Date.now();
+  const boot = await bootRole(role);
+  observe('RB0', '검색 read model JVM 기동(재사용이면 null)', boot);
+  const sellerAcc = await account('seller', 'rollback', `${RUN}-rb-seller@example.test`);
+  const sellerId = expect(await api('POST', '/api/sellers', { token: sellerAcc.accessToken }), 201, 'seller').sellerId;
+  const seller = { token: (await sellerAcc.relogin()).accessToken };
+  const token = `rb${RUN.replace(/[^a-zA-Z0-9]/g, '')}`;
+  const query = token;
+  const created = [];
+  for (let i = 0; i < products; i += 1) {
+    const res = await api('POST', `/api/sellers/${sellerId}/products`, { token: seller.token, body: { name: `rollback ${token} ${i + 1}`, description: `rollback 상품 ${i + 1} ${RUN}` } });
+    if (res.status === 201) created.push(res.json.productId);
+  }
+  check('RB0', `rollback 기준 상품 ${products}건 생성 성공`, products, created.length);
+  const conv = await waitConverged('RB0', trySqlFn(compareProducts), productsEqual, 120_000);
+  check('RB0', '기준선: read model 이 원본과 같아짐(Kafka 경로)', true, conv.ok);
+  const roleSearch = await fetch(`http://127.0.0.1:${role.port}/api/read-model/products/search?q=${encodeURIComponent(query)}&limit=20`).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) })).catch(() => ({ status: 0, json: null }));
+  check('RB0', '별도 read model 검색 API 가 만든 상품을 전부 반환', [200, products], [roleSearch.status, (roleSearch.json?.items ?? []).length]);
+
+  const dbState = () => ({
+    appProducts: Number(sql('SELECT count(*) FROM product')),
+    productSearchRows: trySql(() => Number(roleSql(role, 'SELECT count(*) FROM product_search'))),
+    outboxTotalUnpublished: sql(`SELECT count(*) || '/' || count(*) FILTER (WHERE published_at IS NULL) FROM product_change_event`),
+    settlementTrigger: sql(`SELECT coalesce(string_agg(tgname || ':' || tgenabled::text, ',' ORDER BY tgname), 'none') FROM pg_trigger WHERE NOT tgisinternal AND tgname = 'settlement_entry_event_capture'`),
+  });
+  const before = dbState();
+  observe('RB1', 'rollback 전 DB 행과 트리거 상태(원본 상품 수, read model 행 수, outbox 전체/미발행, 트리거)', before);
+  check('RB1', 'read model DB 에 상품 행이 있고 트리거 상태를 기록했다', true, before.productSearchRows > 0 && before.settlementTrigger.length > 0);
+
+  // rollback 절차: role JVM 과 검색 DB 정지 뒤 원본 앱을 같은 jar 와 flag false 로 재기동한다.
+  await killRoleJvm(role);
+  await stopRoleDb(role);
+  const roleDown = { jvm: !listenerPid(role.port), dbStopped: true };
+  check('RB2', '검색 read model JVM 과 검색 DB 정지', [true, true], [roleDown.jvm, roleDown.dbStopped]);
+  const stopped = await stopMainApp();
+  observe('RB2', '원본 앱 SIGTERM 종료(정상 여부, 소요 ms)', { graceful: stopped.graceful, ms: stopped.ms });
+  const respawnAt = Date.now();
+  spawnMainApp('ATLAS_CATALOG_SEARCH_READ_MODEL_ENABLED=false');
+  const appUp = await healthy(Number(env.APP_PORT), 180_000);
+  check('RB2', '원본 앱이 같은 jar 와 flag false 로 180초 안에 healthy', true, appUp);
+  observe('RB2', '원본 앱 재기동 소요(ms)', Date.now() - respawnAt);
+
+  const mainSearch = await fetch(`${BASE}/api/products/search?q=${encodeURIComponent(query)}&limit=20`, { signal: AbortSignal.timeout(10_000) })
+    .then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) })).catch((error) => ({ status: 0, error: error.message.slice(0, 120) }));
+  const foundIds = (mainSearch.json?.items ?? []).map((it) => it.product?.productId).filter(Boolean);
+  const expectedIds = new Set(created);
+  const missing = [...expectedIds].filter((id) => !foundIds.includes(id));
+  check('RB3', 'flag false 원본 경로 GET /api/products/search 가 HTTP 200', 200, mainSearch.status);
+  check('RB3', '원본 경로 검색 결과에 만든 상품이 전부 있다(누락 0)', [true, []], [foundIds.length === expectedIds.size && missing.length === 0, missing]);
+  const roleSearchOnMain = await fetch(`${BASE}/api/read-model/products/search?q=${encodeURIComponent(query)}&limit=5`, { signal: AbortSignal.timeout(5000) }).then((r) => r.status).catch(() => 0);
+  check('RB3', 'flag false 원본 앱에는 read model 검색 경로가 없다(404)', 404, roleSearchOnMain);
+  const afterCreate = await api('POST', `/api/sellers/${sellerId}/products`, { token: seller.token, body: { name: `rollback ${token} after`, description: `rollback 뒤 쓰기 ${RUN}` } });
+  const afterSearch = await fetch(`${BASE}/api/products/search?q=${encodeURIComponent(query)}&limit=20`, { signal: AbortSignal.timeout(10_000) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) })).catch(() => ({ status: 0, json: null }));
+  const afterIds = (afterSearch.json?.items ?? []).map((it) => it.product?.productId).filter(Boolean);
+  check('RB3', 'rollback 뒤 상품 쓰기와 원본 경로 검색에 새 상품이 보인다', [201, 200, true], [afterCreate.status, afterSearch.status, afterIds.includes(afterCreate.json?.productId)]);
+  const appErrors = trySql(() => readFileSync(`${PRIVATE}/application-rollback.log`, 'utf8').split('\n').filter((l) => /\bERROR\b/.test(l)).length);
+  observe('RB3', 'rollback 앱 로그 ERROR 줄 수', appErrors);
+  check('RB3', 'rollback 앱 로그 ERROR 0', 0, appErrors);
+  for (let i = 0; i < 30; i += 1) {
+    if (sql(`SELECT count(*) FROM product_change_event WHERE published_at IS NULL`) === '0') break;
+    await sleep(500);
+  }
+  const after = dbState();
+  observe('RB4', 'rollback 뒤 DB 행과 트리거 상태(원본 상품 수, read model 행 수 조회 불가, outbox 전체/미발행, 트리거)', after);
+  check('RB4', '원본 상품 수가 기준선보다 1 늘고 트리거 상태는 그대로', [Number(before.appProducts) + 1, before.settlementTrigger], [after.appProducts, after.settlementTrigger]);
+  const searchDbDown = trySql(() => roleSql(role, 'SELECT 1')) === null;
+  check('RB4', '검색 DB 가 정지 상태이고 원본 경로는 계속 동작한다', true, searchDbDown && afterSearch.status === 200);
+  observe('RB4', 'read model 행 수(정지 전 기록)', before.productSearchRows);
+  capture('rollback-flagoff', startedAt - 15_000, Date.now() + 2000, ALL_PANELS);
+  return { boot, before, after, roleDown, appUp, respawnMs: Date.now() - respawnAt, mainSearch: { status: mainSearch.status, items: foundIds.length, expected: expectedIds.size }, afterCreateStatus: afterCreate.status, appErrors, query };
+}
+
 // ---------- 단계 2: 정산 조회 투영 ----------
 async function phaseSettlement() {
   const role = ROLES.settlement;
@@ -619,6 +717,7 @@ try {
   try {
     if (PHASES.includes('catalog')) out.phases.catalog = await phaseCatalog();
     if (PHASES.includes('settlement')) out.phases.settlement = await phaseSettlement();
+    if (PHASES.includes('rollback')) out.phases.rollback = await phaseRollback();
   } finally { clearInterval(loadTimer); }
   out.load1 = { start: out.startLoad1, max: Math.max(0, ...loadSamples.map((x) => x[1])), samples: loadSamples };
 } catch (error) {

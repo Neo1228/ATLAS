@@ -23,12 +23,13 @@
 
 | 경계 | import 수 | 성격 | 결정 |
 |---|---|---|---|
-| catalog → inventory, SKU 등록 뒤 pool 생성 | 2 | 상태 전파 | [ADR-0215](ADR-0215-checkout-prepare-and-sku-pool-transaction-split.md) outbox, flag 기본 false |
+| catalog → inventory, SKU 등록 뒤 pool 생성 | 2 | 상태 전파 | [ADR-0215](ADR-0215-checkout-prepare-and-sku-pool-transaction-split.md) outbox, [ADR-0219](ADR-0219-cross-module-transaction-split.md) cutover로 flag 삭제와 기본 경로 |
 | admission → catalog, 주문 가능 SKU | 5 | 즉시 read | API 계약 유지, read model은 freshness 한도가 필요한 검색에만 적용 |
 | ad → order, 전환과 귀속 | 8 | 일 마감 read | `OrderService` 계약 유지, 일 단위 배치라 staleness 허용 |
 | ai → order, catalog, payment | 21 | 읽기와 권고 입력 | 기본 꺼짐 모듈, 읽기 계약 유지 |
 | application → 도메인 | 390 | 조립 | 허용 목록은 `ModularDataOwnershipTest`, 교차 소유 SQL 0건으로 고정 |
 | admission tombstone 정리 | - | 교차 소유 SQL | 이번 변경에서 3단계 계약으로 분리 |
+| order → catalog, inventory, payment, settlement, admission | 93 | 주문 흐름의 동기 API 계약 | transaction 밖 명시적 모듈 계약 유지, transaction 영역은 [ADR-0219](ADR-0219-cross-module-transaction-split.md)로 분리 |
 
 ## 결정
 

@@ -67,8 +67,9 @@
 | 앱 PostgreSQL 네트워크 hang 20초 중 capture와 환불 | [EXP-237](../03-experiments/EXP-237-db-partition-sigterm-kafka.md) `dbpartition1` | 관찰, Hikari 대기와 503 뒤 같은 key 재전송과 복구 worker로 수렴, Sandbox capture와 환불 중복 0, process와 outbox 정체 행 0, Hikari pending 최대 12, 시간 값은 호스트 오염 run이라 맥락용 |
 | capture와 환불 진행 중 앱 JVM SIGTERM 정상 종료와 재기동 | EXP-237 `sigterm1` | 관찰, in-flight 요청 HTTP 200 완료 뒤 2.8~4.3초 정상 종료, 8.9~9.8초 재기동 healthy, 중복과 정체 행 0 |
 | Kafka 3 broker(복제 계수 3, `min.insync.replicas=2`)에서 broker 하나 stop 20초 중 환불 | EXP-237 `kafka3` | 관찰, 장애 wave 환불 5건 재시도 없이 수렴, outbox 10행 `DONE`, DLQ 0, lag 0, event-id 유실과 중복 0, broker 2개 정지와 controller 정지는 실행 0건 |
-| flag 끔 rollback | 실행 0건 | 실제 stack 실행 필요 |
-| rollback 또는 재배포 도중 재시작 | 실행 0건 | 실제 stack 실행 필요 |
+| flag 끔 rollback | N/A | [ADR-0218](adr/ADR-0218-process-manager-cutover-gate-result.md)로 flag 삭제, rollback은 이전 release 재배포(위 `redeploy2` 관찰) |
+| 검색 read model flag false rollback | [EXP-239](../03-experiments/EXP-239-redeploy-kill-and-readmodel-rollback.md) `readmodel-rollback1` | 관찰, role JVM과 전용 DB 정지, 같은 jar와 flag false 재기동, 원본 `GET /api/products/search` 200으로 상품 12건 일치, read model 경로 404, 상품 쓰기와 outbox 발행 정상, 트리거 상태 불변 |
+| rollback 또는 재배포 도중 재시작 | [EXP-239](../03-experiments/EXP-239-redeploy-kill-and-readmodel-rollback.md) `redeploy-kill1` | 관찰, 이전 release(`b2525611`) jar 기동 1,573 ms에 kill -9 뒤 재기동, Flyway는 version 87을 경고만 남기고 수용, 주문 2건과 환불 1건 수렴, Sandbox와 DB 중복 0, 정체와 FAILED 행 0 |
 
 ## cutover gate 실행 결과
 
@@ -92,5 +93,6 @@
 - 이 문서의 범위는 절차 정본, 경계별 cutover 실행 완료 주장 0건
 - 실제 PayPal Sandbox 부하와 장애 관찰: [EXP-233](../03-experiments/EXP-233-real-paypal-load-and-fault.md), 위 장애 matrix 표의 관찰 행이 범위 전부
 - 실제 PayPal Sandbox 부하와 Kafka 경로, 주문 단위 결제, flag false 경로 관찰: [EXP-234](../03-experiments/EXP-234-kafka-order-path-saturation.md), 위 장애 matrix 표의 관찰 행이 범위 전부
-- 실행 0건 항목(재배포 도중 재시작, flag 끔 rollback, broker 2개 정지와 controller 정지, campaign 주문 취소와 만료) 잔존 기간 #1364 완료 처리 금지
+- 실행 0건 항목(broker 2개 정지와 controller 정지, campaign 주문 취소와 만료) 잔존 기간 #1364 완료 처리 금지
+- 환불 Kafka 경로 flag 3종(`ATLAS_REFUND_OUTBOX_ENABLED`, `ATLAS_PAYMENT_OUTBOX_ENABLED`, `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`) 기본 false 잔존, 이벤트 기본 경로 전환 판단 전까지 #1364 완료 처리 금지
 - 실제 PayPal Sandbox 앱 DB hang, SIGTERM 정상 종료, 3 broker Kafka 관찰: [EXP-237](../03-experiments/EXP-237-db-partition-sigterm-kafka.md), 위 장애 matrix 표의 관찰 행이 범위 전부
