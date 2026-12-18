@@ -18,7 +18,9 @@
 //            REDEPLOY_KILL_AT_MS>0 이면 이전 jar 를 띄운 뒤 그 ms 뒤에 기동 중 JVM 을 kill -9 하고 같은 jar 를 다시 띄운다(재배포 도중 재시작)
 //   kafka    run-local.sh KAFKA=1 필요(EXP-234). KAFKA_ORDERS 건 주문 뒤 KAFKA_REFUNDS 건 환불을 환불 command outbox, 환불 결과 event outbox 와 Kafka 로 돌린다.
 //            환불 절반은 장애 없이, 나머지 절반은 provider 호출 claim 이 잡힌 순간 broker 를 KAFKA_PAUSE_SECONDS 동안 docker pause 한다
-//   orderpay campaign ticket 주문(order_payment_process 를 쓰는 주문 단위 결제 경로)을 ORDERPAY_ORDERS 건 결제하고 ORDERPAY_REFUNDS 건 환불한다
+//   orderpay campaign ticket 주문(order_payment_process 를 쓰는 주문 단위 결제 경로)을 ORDERPAY_ORDERS 건 결제하고 ORDERPAY_REFUNDS 건 환불한다.
+//            ORDERPAY_EXPIRE_NATURAL=1 이면 만료 시각을 과거로 옮기지 않고 checkout-window(PT10M)를 기다린다
+//   redeploy REDEPLOY_UNDO_SQL=<sql> 이면 이전 jar 기동 전에 그 SQL을 DB에 실행한다(rollback 스크립트 재적용 시험)
 //   saturation checkout 생성과 결제 제출을 SAT_WORKERS(기본 3,6,12,24) worker 수 단계별로 SAT_DURATION_S 초씩 돌려 처리량과 p95 를 잰다
 //            429, 5xx, 연결 오류 비율이 SAT_STOP_ERROR_RATE(기본 0.01)를 넘는 단계에서 멈춘다. 이 경로는 Sandbox 주문 생성이 들어 있어 Sandbox 한도가 상한이다
 //            SAT_FRESH_APP=1 이면 단계마다 앱을 정상 종료하고 다시 띄운다(adaptive load shedding limit 같은 앱 상태가 앞 단계에서 넘어오지 않게)
@@ -58,6 +60,7 @@ const ORDERPAY_ORDERS = Number(process.env.ORDERPAY_ORDERS || 6);
 const ORDERPAY_REFUNDS = Number(process.env.ORDERPAY_REFUNDS || 2);
 const ORDERPAY_CANCEL_ORDERS = Number(process.env.ORDERPAY_CANCEL_ORDERS || 0);
 const ORDERPAY_EXPIRE_ORDERS = Number(process.env.ORDERPAY_EXPIRE_ORDERS || 0);
+const ORDERPAY_EXPIRE_NATURAL = process.env.ORDERPAY_EXPIRE_NATURAL === '1';
 const SAT_WORKERS = (process.env.SAT_WORKERS || '3,6,12,24').split(',').map((v) => Number(v.trim()));
 const SAT_DURATION_S = Number(process.env.SAT_DURATION_S || 20);
 const SAT_FRESH_APP = process.env.SAT_FRESH_APP === '1';
@@ -755,6 +758,12 @@ async function phaseRedeploy() {
   observe('R2', '현재 jar 정상 종료(SIGTERM) 30초 안', graceful);
   restarts += 1;
   const downAtMs = Date.now();
+  if (process.env.REDEPLOY_UNDO_SQL) {
+    // 이전 release jar 를 띄우기 전에 DB rollback 스크립트를 실행한 뒤 같은 jar 가 다시 적용하는지 관찰한다(EXP-242).
+    execFileSync('docker', ['exec', '-i', PG_CONTAINER, 'psql', '-q', '-U', 'atlas', '-d', 'atlas', '-v', 'ON_ERROR_STOP=1'],
+      { input: readFileSync(process.env.REDEPLOY_UNDO_SQL), timeout: 60_000 });
+    observe('R2', '이전 jar 기동 전 rollback SQL 실행 파일', process.env.REDEPLOY_UNDO_SQL);
+  }
   spawnApp({ ATLAS_APP_JAR: rollbackJar }, 'application-redeploy.log');
   let redeployKill = null;
   if (REDEPLOY_KILL_AT_MS > 0) {
@@ -1056,15 +1065,22 @@ async function runCampaignControl(catalog, campaign, buyer, n, kind) {
     if (kind === 'cancel') {
       const res = await api('POST', `/api/orders/${started.orderId}/cancel`, { token: live.accessToken, headers: { 'Idempotency-Key': `${RUN}-cancel-${n}` } });
       rec.http = res.status;
+    } else if (ORDERPAY_EXPIRE_NATURAL) {
+      // checkout-window(PT10M)를 그대로 기다려 1초 주기 만료 sweep 이 처리하는지 관찰한다(EXP-242).
+      rec.http = 'natural';
+      rec.expiresAt = trySql(`SELECT checkout_expires_at FROM purchase_order WHERE order_id = '${rid(started.orderId)}'`)?.trim();
     } else {
       // 기본 checkout-window(PT10M)를 기다리지 않고 대상 주문의 만료 시각만 과거로 옮겨 1초 주기 만료 sweep 이 처리하게 한다.
       sql(`UPDATE purchase_order SET checkout_expires_at = now() - interval '1 second' WHERE order_id = '${rid(started.orderId)}'`);
       rec.http = 'time-shift';
     }
+    const controlStartedAtMs = Date.now();
     const wantOrder = kind === 'cancel' ? 'CANCELLED' : 'EXPIRED';
     const wantTicket = kind === 'cancel' ? 'CHECKOUT_FAILED' : 'EXPIRED';
     const { value, ok } = await waitUntil(() => campaignControlState(started.orderId),
-      (s) => s && s.order === wantOrder && s.ticket === wantTicket && s.reservation === 'RELEASED', 30_000);
+      (s) => s && s.order === wantOrder && s.ticket === wantTicket && s.reservation === 'RELEASED',
+      kind === 'expire' && ORDERPAY_EXPIRE_NATURAL ? 13 * 60_000 : 30_000);
+    rec.elapsedMs = Date.now() - controlStartedAtMs;
     rec.final = value; rec.converged = ok;
     const ticketRes = await api('GET', `/api/campaigns/${campaign.campaignId}/tickets/${started.ticketId}`, { token: live.accessToken });
     rec.ticketStatus = ticketRes.json?.status ?? `HTTP ${ticketRes.status}`;
@@ -1184,7 +1200,7 @@ async function phaseOrderpay() {
       ci += 1;
     }
     observe('P', 'campaign 취소와 만료 주문 상태', controlRecs.map((r) => ({ n: r.n, kind: r.kind, http: r.http, repeatHttp: r.repeatHttp, repeatState: r.repeatState,
-      converged: r.converged, error: r.error, ticketStatus: r.ticketStatus, before: r.before, final: r.final })));
+      converged: r.converged, error: r.error, ticketStatus: r.ticketStatus, elapsedMs: r.elapsedMs, expiresAt: r.expiresAt, before: r.before, final: r.final })));
     check('P5', `campaign 주문 취소 ${ORDERPAY_CANCEL_ORDERS}건과 만료 ${ORDERPAY_EXPIRE_ORDERS}건 수렴(주문 terminal, ticket 종료, 예약 RELEASED)`,
       ORDERPAY_CANCEL_ORDERS + ORDERPAY_EXPIRE_ORDERS, controlRecs.filter((r) => r.converged).length);
     check('P6', '취소와 만료 주문 capture 0, 환불 0, Sandbox 주문 생성 0, capture 분개 0, PENDING/FAILED process 0',

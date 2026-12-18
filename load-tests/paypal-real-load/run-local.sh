@@ -21,6 +21,8 @@
 #   INITIAL_STOCK  SKU 초기 재고(기본 2000, saturation 단계는 20000)
 #   FLAG_OFF=1   load-flow.mjs 에 전달: payment-process flag 를 끈 이전 release 경로라 checkout, refund process 행이 없는 것을 정상으로 본다
 #   REDEPLOY_KILL_AT_MS=1500  redeploy 단계에서 이전 jar 를 띄운 뒤 그 ms 뒤에 기동 중 JVM 을 kill -9 하고 다시 띄운다
+#   REDEPLOY_UNDO_SQL=<path>  redeploy 단계에서 이전 jar 기동 전에 DB에 실행할 rollback SQL
+#   ORDERPAY_EXPIRE_NATURAL=1  orderpay 만료를 시각 이동 없이 PT10M checkout-window 만료로 관찰한다
 #   RESULTS_DIR  결과 위치(기본 $ATLAS_LOCAL/out/exp233/<시각>)
 # 호스트 전체 잠금(measure-lock.sh)은 빌드보다 먼저 잡고 정리할 때 푼다. MEASURE_LOCK_HELD=1 이면 호출자가 잡은 잠금을 그대로 쓴다.
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
