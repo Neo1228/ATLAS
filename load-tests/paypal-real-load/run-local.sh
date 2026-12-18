@@ -9,8 +9,11 @@
 #   EVIDENCE=1   Prometheus, postgres-exporter, Grafana, image renderer 를 같은 project 에 띄우고 패널 PNG 를 $RESULTS_DIR/evidence 에 쓴다
 #   JFR=1        앱 JVM 에 JFR(profile 설정)을 켜고 끝에 jcmd 로 $RESULTS_DIR/app.jfr 로 덤프한다(kill -9 단계와 함께 쓰지 않는다)
 #   SKIP_BUILD=1 이미 빌드한 jar 사용, ATLAS_APP_JAR=<jar>  다른 release jar 로 실행(rollback 실험)
-#   KAFKA=1      단일 broker(compose profile kafka)를 띄우고 환불 command outbox, 환불 결과 event outbox, 비동기 결과 반영 flag 를 켠다(EXP-234).
+#   KAFKA=1      broker(compose profile kafka)를 띄우고 환불 command outbox, 환불 결과 event outbox, 비동기 결과 반영 flag 를 켠다(EXP-234).
 #                환불 topic 4개(DLQ 포함)를 만들고 broker 컨테이너 이름을 KAFKA_CONTAINER 로 load-flow.mjs 에 넘긴다. PHASES 에 kafka 를 쓴다.
+#   KAFKA_BROKERS=3  KAFKA=1 과 함께 KRaft broker 3개(compose profile kafka3, 복제 계수 3, min.insync.replicas 2)를 쓴다(EXP-237).
+#                호스트 포트는 KAFKA_PORT, KAFKA_PORT+1, KAFKA_PORT+2 이고 kafka2 컨테이너를 KAFKA_STOP_CONTAINER 로 넘겨 단계가 stop/start 한다.
+#   PHASES 에 dbpartition 이 있으면 toxiproxy(profile dbpartition)를 띄우고 앱 DB 주소를 proxy 호스트 포트(TOXI_DB_PORT)로 보낸다(EXP-237).
 #   APP_EXTRA_ENV_ADD="NAME=value ..."  비밀이 아닌 환경 변수를 앱에 더한다(예: 이전 release jar 의 payment-process flag 를 false 로)
 #   INITIAL_STOCK  SKU 초기 재고(기본 2000, saturation 단계는 20000)
 #   FLAG_OFF=1   load-flow.mjs 에 전달: payment-process flag 를 끈 이전 release 경로라 checkout, refund process 행이 없는 것을 정상으로 본다
@@ -33,6 +36,13 @@ app_pid=''
 cleanup_done=0
 export DB_PASSWORD=${DB_PASSWORD:-atlas-real-local}
 export KAFKA_PORT=${KAFKA_PORT:-19892}
+export KAFKA_PORT2=${KAFKA_PORT2:-$((KAFKA_PORT + 1))}
+export KAFKA_PORT3=${KAFKA_PORT3:-$((KAFKA_PORT + 2))}
+export KAFKA_BROKERS=${KAFKA_BROKERS:-1}
+export TOXI_API_PORT=${TOXI_API_PORT:-19880}
+export TOXI_DB_PORT=${TOXI_DB_PORT:-19844}
+export TOXI_API_URL="http://127.0.0.1:$TOXI_API_PORT"
+export TOXI_DB_PROXY=app-postgres
 export PROMETHEUS_CONFIG="$private/prometheus.yml"
 compose=(docker compose --project-name "$project" -f "$harness/compose.yaml")
 
@@ -57,8 +67,8 @@ cleanup() {
         wait "$app_pid" 2>/dev/null || :
     fi
     docker unpause "$("${compose[@]}" ps -q app-postgres 2>/dev/null)" >/dev/null 2>&1 || :
-    "${compose[@]}" --profile evidence --profile kafka down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
-    remaining=$("${compose[@]}" --profile evidence --profile kafka ps -aq 2>/dev/null) || cleanup_failed=1
+    "${compose[@]}" --profile evidence --profile kafka --profile kafka3 --profile dbpartition down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
+    remaining=$("${compose[@]}" --profile evidence --profile kafka --profile kafka3 --profile dbpartition ps -aq 2>/dev/null) || cleanup_failed=1
     [[ -z $remaining ]] || cleanup_failed=1
     rm -rf "$private" || cleanup_failed=1
     if (( lock_held )); then bash "$root/.omp/scripts/measure-lock.sh" release "$lock_tag" >/dev/null 2>&1 || :; fi
@@ -89,7 +99,11 @@ export MAIL_API_PORT=${MAIL_API_PORT:-19825}
 export PROM_PORT=${PROM_PORT:-19890}
 export GRAFANA_PORT=${GRAFANA_PORT:-13113}
 ports_to_check=("$APP_PORT" "$APP_PG_PORT" "$MAIL_SMTP_PORT" "$MAIL_API_PORT")
-if [[ ${KAFKA:-} == 1 ]]; then ports_to_check+=("$KAFKA_PORT"); fi
+if [[ ${PHASES:-load} == *dbpartition* ]]; then ports_to_check+=("$TOXI_API_PORT" "$TOXI_DB_PORT"); fi
+if [[ ${KAFKA:-} == 1 ]]; then
+    ports_to_check+=("$KAFKA_PORT")
+    if [[ $KAFKA_BROKERS == 3 ]]; then ports_to_check+=("$KAFKA_PORT2" "$KAFKA_PORT3"); fi
+fi
 for port in "${ports_to_check[@]}"; do
     if nc -z 127.0.0.1 "$port" 2>/dev/null; then fail "포트 $port 를 다른 프로세스가 사용 중이다."; fi
 done
@@ -149,23 +163,57 @@ chmod 644 "$PROMETHEUS_CONFIG"
 
 profile_args=()
 if [[ ${EVIDENCE:-} == 1 ]]; then profile_args+=(--profile evidence); fi
-if [[ ${KAFKA:-} == 1 ]]; then profile_args+=(--profile kafka); fi
+if [[ ${KAFKA:-} == 1 ]]; then
+    if [[ $KAFKA_BROKERS == 3 ]]; then profile_args+=(--profile kafka3); else profile_args+=(--profile kafka); fi
+fi
+if [[ ${PHASES:-load} == *dbpartition* ]]; then profile_args+=(--profile dbpartition); fi
 "${compose[@]}" ${profile_args[@]+"${profile_args[@]}"} up -d --wait
 app_pg=$("${compose[@]}" ps -q app-postgres)
 [[ -n $app_pg ]] || fail '격리 PostgreSQL 컨테이너를 찾지 못했다.'
+if [[ ${PHASES:-load} == *dbpartition* ]]; then
+    # Toxiproxy API 가 준비되면 앱 DB proxy 를 만든다. 앱은 proxy 주소로만 DB 에 붙고, psql 검증은 컨테이너에 직접 붙는다.
+    toxi_ready=0
+    for _ in $(seq 1 30); do
+        if curl --noproxy '*' -fsS "$TOXI_API_URL/version" >/dev/null 2>&1; then toxi_ready=1; break; fi
+        sleep 1
+    done
+    (( toxi_ready )) || fail 'Toxiproxy API 가 30초 안에 준비되지 않았다.'
+    curl --noproxy '*' -sS -X DELETE "$TOXI_API_URL/proxies/$TOXI_DB_PROXY" >/dev/null 2>&1 || :
+    curl --noproxy '*' -fsS -X POST "$TOXI_API_URL/proxies" -H 'Content-Type: application/json' \
+        -d "{\"name\":\"$TOXI_DB_PROXY\",\"listen\":\"0.0.0.0:18443\",\"upstream\":\"app-postgres:5432\",\"enabled\":true}" >/dev/null \
+        || fail 'Toxiproxy DB proxy 를 만들지 못했다.'
+fi
 kafka_env=''
 if [[ ${KAFKA:-} == 1 ]]; then
-    kafka_container=$("${compose[@]}" --profile kafka ps -q kafka)
+    if [[ $KAFKA_BROKERS == 3 ]]; then
+        kafka_container=$("${compose[@]}" --profile kafka3 ps -q kafka1)
+        kafka_stop_container=$("${compose[@]}" --profile kafka3 ps -q kafka2)
+        [[ -n $kafka_stop_container ]] || fail 'Kafka stop 대상 컨테이너를 찾지 못했다.'
+        export KAFKA_STOP_CONTAINER="$kafka_stop_container"
+        replay_factor=3
+        topic_isr=2
+    else
+        kafka_container=$("${compose[@]}" --profile kafka ps -q kafka)
+        replay_factor=1
+        topic_isr=1
+    fi
     [[ -n $kafka_container ]] || fail 'Kafka 컨테이너를 찾지 못했다.'
-    # topic 은 partition 3, replication 1(단일 broker). DLQ 는 consumer 오류 처리가 "<topic>.dlq" 로 보낸다(NotificationEventConfiguration).
+    # topic 은 partition 3. 단일 broker 는 replication 1, 3 broker 는 replication 3 과 min.insync.replicas 2.
+    # DLQ 는 consumer 오류 처리가 "<topic>.dlq" 로 보낸다(NotificationEventConfiguration).
     for topic in atlas.refund.events atlas.refund.events.dlq atlas.payment.events atlas.payment.events.dlq; do
         docker exec "$kafka_container" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
-            --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 1 >/dev/null
+            --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor "$replay_factor" \
+            --config "min.insync.replicas=$topic_isr" >/dev/null
     done
     export KAFKA_CONTAINER="$kafka_container"
+    if [[ $KAFKA_BROKERS == 3 ]]; then
+        bootstrap="127.0.0.1:$KAFKA_PORT,127.0.0.1:$KAFKA_PORT2,127.0.0.1:$KAFKA_PORT3"
+    else
+        bootstrap="127.0.0.1:$KAFKA_PORT"
+    fi
     # 환불 command outbox(order 쪽 기록, relay, consumer)와 환불 결과 event outbox(payment 쪽 기록, relay, consumer), 결과의 비동기 반영.
-    kafka_env="ATLAS_REFUND_OUTBOX_ENABLED=true ATLAS_REFUND_OUTBOX_RELAY_ENABLED=true ATLAS_REFUND_OUTBOX_CONSUMER_ENABLED=true ATLAS_REFUND_OUTBOX_BOOTSTRAP_SERVERS=127.0.0.1:$KAFKA_PORT"
-    kafka_env="$kafka_env ATLAS_PAYMENT_OUTBOX_ENABLED=true ATLAS_PAYMENT_OUTBOX_RELAY_ENABLED=true ATLAS_PAYMENT_OUTBOX_CONSUMER_ENABLED=true ATLAS_PAYMENT_OUTBOX_BOOTSTRAP_SERVERS=127.0.0.1:$KAFKA_PORT"
+    kafka_env="ATLAS_REFUND_OUTBOX_ENABLED=true ATLAS_REFUND_OUTBOX_RELAY_ENABLED=true ATLAS_REFUND_OUTBOX_CONSUMER_ENABLED=true ATLAS_REFUND_OUTBOX_BOOTSTRAP_SERVERS=$bootstrap"
+    kafka_env="$kafka_env ATLAS_PAYMENT_OUTBOX_ENABLED=true ATLAS_PAYMENT_OUTBOX_RELAY_ENABLED=true ATLAS_PAYMENT_OUTBOX_CONSUMER_ENABLED=true ATLAS_PAYMENT_OUTBOX_BOOTSTRAP_SERVERS=$bootstrap"
     kafka_env="$kafka_env ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY=true"
     # shadow 대사 scanner(ADR-0214)를 5초 간격으로 켜서 환불 결과 event 의 미전달, 주문 불일치 finding 을 단계 안에서 확인한다(기본 5분 주기, 기본 stale 기준 5분은 그대로).
     kafka_env="$kafka_env ATLAS_RECONCILIATION_SCANNER_ENABLED=true ATLAS_RECONCILIATION_SCANNER_INITIAL_DELAY=PT10S ATLAS_RECONCILIATION_SCANNER_POLL_INTERVAL=PT5S"
@@ -178,7 +226,10 @@ if [[ ,${PHASES:-load}, == *,saturation,* ]]; then
 fi
 
 export PRIVATE_DIR="$private" BASE_URL="http://127.0.0.1:$APP_PORT" MAIL_API_URL="http://127.0.0.1:$MAIL_API_PORT"
-export DB_PORT="$APP_PG_PORT" DIRECT_PAYPAL=YES
+if [[ ${PHASES:-load} == *dbpartition* ]]; then export DB_PORT="$TOXI_DB_PORT"; else export DB_PORT="$APP_PG_PORT"; fi
+export DIRECT_PAYPAL=YES
+export KAFKA_STOP_CONTAINER="${KAFKA_STOP_CONTAINER:-}"
+export TOXI_API_URL TOXI_DB_PROXY
 export ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true
 # 부하 하네스가 한 origin(127.0.0.1)에서 가입과 로그인을 반복하므로 인증 origin 한도만 올린다(EXP-231 과 같은 값).
 export APP_EXTRA_ENV="ATLAS_AUTH_THROTTLE_ORIGIN_LIMIT=100000 $kafka_env $saturation_env ${APP_EXTRA_ENV_ADD:-}"

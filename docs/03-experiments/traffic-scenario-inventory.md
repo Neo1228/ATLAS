@@ -209,14 +209,15 @@
 | [EXP-234-kafka-order-path-saturation.md](EXP-234-kafka-order-path-saturation.md) | - | worker 2~3(Kafka, 주문 단위 결제), 포화 3~24 단계 | Kafka run당 약 2분, 주문 단위 결제 약 30초, 포화 단계당 20s | 주문 20건과 환불 10건(Kafka); campaign 주문 6건과 환불 2건; 이전 release 주문 4건과 환불 2건; SKU 1개, 단가 1,000원 | S0/P0 | yes | 단일 호스트, run 1~4회, 실제 Sandbox 승인 시간이 지배, 포화 6-worker 2단계는 호스트 load1 오염, 단일 broker와 pause 1종 |
 | [EXP-235-readmodel-separation-and-network-partition.md](EXP-235-readmodel-separation-and-network-partition.md) | - | - | 구간당 정지 전 10s, 정지 약 70s, 정지 후 15s; 단절 20s | 상품 약 1,050; 원장 항목 8,508; 판매자 24; location 2 (A=2, B=3) | S0/P0 | yes | 단일 호스트, run 1회, 단일 broker, 합성 분개는 SQL 픽스처, app PostgreSQL 단절 제외, 시간 값은 host load 오염 구간 포함 |
 | [EXP-236-saga-crash-flake.md](EXP-236-saga-crash-flake.md) | N/A(요청률 개념 0건, 상태 공간 열거) | 시험 스레드 1개(재현 조건에서 scheduler 스레드 4개 경합) | class 전체 1회 약 50~75초, 필터 run 약 11초 | seller 1; SKU 1; 지점마다 새 fixture; CANCEL_AFTER_APPROVAL_LOCAL 68 지점 | S0/P0 | yes | 단일 호스트, 자연 조건 재현 0회, 기전은 증폭 조건에서만 재현, CPU 압박 조건 실행 0건 |
+| [EXP-237-db-partition-sigterm-kafka.md](EXP-237-db-partition-sigterm-kafka.md) | - | 3 worker(순차), 환불 4건·5건 동시 요청 | dbpartition 약 3분(단절 20초 2회), sigterm 약 2~3분(정상 종료 2회), kafka 3 broker 약 3분(broker stop 20초 1회) | 시나리오마다 주문 6건과 환불 4건; kafka 3 broker는 주문 20건과 환불 10건; SKU 1개, 단가 1,000원 | S0/P0 | yes | 단일 호스트, 시나리오별 run 1회, dbpartition과 kafka3는 호스트 load1 오염 구간 포함, broker 1개 stop만 관찰, SIGTERM 30초 초과 종료 제외 |
 | [EXP-238-campaign-flagoff-and-dup-event.md](EXP-238-campaign-flagoff-and-dup-event.md) | - | campaign 주문 3 worker(구매자 3명), 중복 시험 producer 1개 | campaign 주문과 환불 약 31s, 중복 시험 class당 약 8s | campaign 주문 6건과 환불 2건; 중복 시험 record 2개 | S0/P0 | yes | 단일 호스트, flag false run 1회, campaign run은 호스트 load1 오염(시간 값 맥락용), 중복 시험은 producer와 publisher 계층만 확인, LOAD_SHED는 EXP-234 인용 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 202 |
-| rate 미기록 | 102 |
+| 실험 파일 | 203 |
+| rate 미기록 | 103 |
 | VU/thread 미기록 | 79 |
 | 가정/공식 절 미기재 | 0 |
 | rate는 있으나 VU 미기재 | 0 |

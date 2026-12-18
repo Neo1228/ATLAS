@@ -42,7 +42,7 @@
 - 구성: 호스트 ATLAS 1개(JDK 25), 새 앱 PostgreSQL 18.6, Mailpit, 모놀리스 재고, 실제 PayPal Sandbox 직접 연결, 구매자 승인은 headless Chromium, FX는 `SYNTHETIC_FIXTURE` 1,400 KRW/USD
 - 단계 변수: `ORDERPAY_ORDERS=6`, `ORDERPAY_REFUNDS=2`, `CONCURRENCY=3`
 - 호스트 부하: 측정 시작 load1 20.39, run 중 최대 23.64로 다른 프로젝트의 CPU 부하 구간. 시간 값은 맥락용이고, 중복과 수렴, process 표 0행 같은 불변식은 그대로 근거
-- campaign 설정과 endpoint: `b2525611` jar에서 판매자 SKU admission policy 설정, campaign 생성과 open, 구매자 대기열 참가, ticket checkout, 결제 제출, 승인 return, 환불 요청이 모두 성공(설정 실패 0건). `b2525611`에 campaign controller와 `order_payment_process` migration V76이 존재
+- campaign 설정과 endpoint 목록: `b2525611` jar에서 판매자 SKU admission policy 설정, campaign 생성과 open, 구매자 대기열 참가, ticket checkout, 결제 제출, 승인 return, 환불 요청이 모두 성공(설정 실패 0건), `b2525611`에 campaign controller와 `order_payment_process` migration V76이 기동
 
 ### 중복 발행 원인 분석과 재현 시험
 
@@ -88,7 +88,7 @@
 ## payment topic 중복 발행
 
 - 재현 시험 결과: warmup event-id record 1건, 대상 event-id record 2건. 첫 발행은 broker pause 중 `delivery.timeout.ms`(시험 2초, 운영 10초) 만료로 실패, unpause 뒤 같은 event-id를 다시 발행하자 첫 전송분과 재발행분이 모두 토픽에 기록
-- 기전: relay는 전송 실패로 본 행을 `defer`한 뒤 1초 뒤 다시 claim해 같은 eventId로 새 producer batch를 만듦. 첫 produce 요청은 pause 동안 broker 소켓에 남아 있다가 unpause 뒤 append되고, 재발행 batch도 새 sequence/epoch로 append. `enable.idempotence=true`는 같은 batch의 내부 재전송을 sequence 단위로 중복 제거할 뿐이라 시한 만료 뒤 애플리케이션이 다시 만든 batch는 막지 못하는 구조
+- 기전: relay는 전송 실패로 본 행을 `defer`한 뒤 1초 뒤 다시 claim해 같은 eventId로 새 producer batch를 만듦, 첫 produce 요청은 pause 동안 broker 소켓에 남음가 unpause 뒤 append되고, 재발행 batch도 새 sequence/epoch로 append. `enable.idempotence=true`는 같은 batch의 내부 재전송을 sequence 단위로 중복 제거할 뿐이라 시한 만료 뒤 애플리케이션이 다시 만든 batch는 막지 못하는 구조
 - EXP-234 관찰과 정합: `kafka2` payment topic의 같은 event-id가 partition 0 offset 1과 2에 인접 기록(record 11건, event-id 10개). pause 15초가 `delivery.timeout.ms` 10초보다 길고 relay `retry-base` 1초가 그 안에 재전송을 넣는 조건
 - 해소: 이미 `acks=all`, `enable.idempotence=true`이고 [ADR-0211](../02-decisions/adr/ADR-0211-refund-payment-outbox.md)의 중복 전달은 consumer inbox와 payment idempotency key로 흡수하는 계약. EXP-234 `kafka2`에서 consumer `duplicate` outcome 1회, Sandbox 환불 10건, DB 중복 0, 주문 환불 반영 1회 관찰
 - 운영 코드 변경 0건: producer 설정은 이미 idempotent이고 중복은 at-least-once relay의 정상 결과. 발행 자체의 exactly-once가 필요하면 transactional producer나 발행 전용 dedup이 필요하나 이번 범위와 근거 밖
@@ -103,7 +103,7 @@
 ## 해석
 
 - 질문 1: `b2525611` jar의 세 payment-process flag false 경로에서 campaign 주문 6건이 `PAID`, 환불 2건이 `COMPLETED`로 수렴하고 세 process 표가 0행. H1은 관찰 범위에서 성립(1회)
-- 질문 2: 중복 발행은 producer idempotence 부재가 아니라 broker pause가 전송 시한을 넘긴 뒤 relay가 같은 eventId를 새 batch로 재발행한 결과. H2는 코드 경로와 재현 시험 2회로 확인. consumer inbox가 eventId로 중복을 흡수하므로 비즈니스 효과는 1회
+- 질문 2: 중복 발행은 producer idempotence 부재가 아니라 broker pause가 전송 시한을 넘긴 뒤 relay가 같은 eventId를 새 batch로 재발행한 결과, H2는 코드 경로와 재현 시험 2회로 확인. consumer inbox가 eventId로 중복을 흡수하므로 비즈니스 효과는 1회
 - 질문 3: `LOAD_SHED` 시작 원인은 adaptive latency target 0.5초와 Sandbox create-order 약 1.1초의 차이이고 설정 변경 0건. H3 성립
 - 운영 영향: flag false 이전 release의 campaign 경로도 새 DB에서 통과. payment topic 중복은 inbox 중복 제거 전제로 at-least-once 유지, 발행 설정 변경 필요성 0건
 
@@ -111,7 +111,7 @@
 
 - campaign flag false: run 1회, 새 DB, 판매자 SKU 1개, 구매자 3명, 주문 취소와 만료, 장애 주입, `b2525611` 이전 release로의 되돌림, DB 상태 rollback 호환성은 실행 0건
 - 호스트 부하: 시작 load1 20.39, 최대 23.64로 다른 프로젝트 부하 구간. 시간 값은 맥락용, 중복과 수렴, process 표 0행은 불변식이라 그대로 근거
-- 중복 발행 재현 시험: producer와 publisher 계층만 확인(relay scheduler와 DB outbox, consumer inbox는 코드와 EXP-234 실제 run 근거). 시험 토픽은 partition 1, 운영은 partition 3. 시험 `sendTimeout=PT2S`, 운영은 기본 `PT10S`와 pause 15초
+- 중복 발행 재현 시험: producer와 publisher 계층만 확인(relay scheduler와 DB outbox, consumer inbox는 코드와 EXP-234 실제 run 근거), 시험 토픽은 partition 1, 운영은 partition 3. 시험 `sendTimeout=PT2S`, 운영은 기본 `PT10S`와 pause 15초
 - 중복 발행의 원인 확정은 1회 관찰(`kafka2`)과 시험 2회의 정합. broker kill, 다중 broker, 재시작, transactional producer는 실행 0건
 - `flagoff-campaign1`은 `orderpay` 단계의 P2가 `order_payment_process` 0행을 직접 검사하고, `checkout_payment_process`는 관찰, `refund_payment_process`는 환불 상태 left join의 빈 값으로 확인. 세 표를 한 번에 세는 검사는 `load` 단계의 `L4` 1곳
 - LOAD_SHED 수치는 [EXP-234](EXP-234-kafka-order-path-saturation.md)의 기존 run 인용이고 이 실험에서 재실행 0건
@@ -155,7 +155,7 @@ REAL_SANDBOX_OPT_IN=YES ATLAS_APP_JAR=<b2525611 jar> FLAG_OFF=1 \
 ## 검증 상태
 
 - 실행한 시험: campaign flag false `flagoff-campaign1` 9/9 통과(실제 PayPal Sandbox), 중복 발행 재현 `PaymentRefundResultEventRelayFaultIntegrationTest` 2회 통과(Testcontainers Kafka)
-- 중복 결론 근거: producer와 relay 코드 4곳의 설정·분기 확인, broker pause 시험에서 같은 event-id record 2건, EXP-234 `kafka2` topic 덤프와 duplicate outcome 1
+- 중복 결론 근거: producer와 relay 코드 4곳의 설정, 분기 확인, broker pause 시험에서 같은 event-id record 2건, EXP-234 `kafka2` topic 덤프와 duplicate outcome 1
 - 호스트 부하: `flagoff-campaign1`은 시작 load1 20.39와 최대 23.64로 오염 구간, 시간 값은 맥락용이며 수렴과 중복 불변식은 그대로 근거
 - 범위 밖: campaign 주문 취소와 만료, flag false 장애 주입, DB 상태 rollback 호환성, broker kill과 다중 broker, transactional producer는 실행 0건
 - 원자료: 작업 폴더의 결과 폴더에만 보관(`flagoff/summary.json`, `flagoff/orderpay-orders.json`, `dup-event/TEST-*.xml`), 이 문서의 표가 정본

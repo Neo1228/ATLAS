@@ -10,6 +10,8 @@
 //   load     N_ORDERS 건을 CONCURRENCY 개 worker 로 순차 처리(checkout, 결제 제출, 승인, capture)한 뒤 REFUND_EVERY 번째마다 환불
 //   dbpause  구매자 3명씩 2 wave 의 주문. 첫 wave 의 capture 요청 뒤 provider 호출 claim 이 DB 에 잡힌 순간 앱 PostgreSQL 컨테이너를
 //            DB_PAUSE_SECONDS 동안 docker pause, 전 주문 수렴 뒤 4건의 환불을 동시에 요청하고 환불 provider 호출 claim 이 잡힌 순간 다시 pause
+//   dbpartition  같은 순서에서 pause 대신 앱과 DB 사이 Toxiproxy 에 timeout toxic(hang, 요청 방향)을 DB_PARTITION_SECONDS 동안 건다(run-local.sh dbpartition)
+//   sigterm  같은 순서에서 앱 JVM 에 SIGTERM(정상 종료)을 보내고 종료 시간을 잰 뒤 같은 환경으로 재기동
 //   crash    위와 같은 순서에서 pause 대신 앱 JVM 을 kill -9 하고 같은 환경으로 재기동
 //   redeploy ROLLBACK_JAR(이전 release jar)가 필요하다. 현재 jar 로 주문 1건을 PAID 까지 만든 뒤 앱을 정상 종료하고 같은 DB 에 이전 jar 를 띄워
 //            기동 여부(Flyway 가 앞선 migration 을 받아들이는지)와, 떴다면 그 주문의 환불과 새 주문 1건이 수렴하는지 관찰한다
@@ -43,6 +45,10 @@ const KAFKA_CONTAINER = process.env.KAFKA_CONTAINER || '';
 const KAFKA_ORDERS = Number(process.env.KAFKA_ORDERS || 20);
 const KAFKA_REFUNDS = Number(process.env.KAFKA_REFUNDS || 10);
 const KAFKA_PAUSE_SECONDS = Number(process.env.KAFKA_PAUSE_SECONDS || 15);
+const KAFKA_STOP_CONTAINER = process.env.KAFKA_STOP_CONTAINER || '';
+const DB_PARTITION_SECONDS = Number(process.env.DB_PARTITION_SECONDS || 20);
+const TOXI_API_URL = process.env.TOXI_API_URL || '';
+const DB_PARTITION_PROXY = process.env.TOXI_DB_PROXY || 'app-postgres';
 const ORDERPAY_ORDERS = Number(process.env.ORDERPAY_ORDERS || 6);
 const ORDERPAY_REFUNDS = Number(process.env.ORDERPAY_REFUNDS || 2);
 const SAT_WORKERS = (process.env.SAT_WORKERS || '3,6,12,24').split(',').map((v) => Number(v.trim()));
@@ -57,8 +63,9 @@ for (const [name, value] of Object.entries({ BASE_URL: BASE, MAIL_API_URL: MAIL,
 if (process.env.REAL_SANDBOX_OPT_IN !== 'YES') throw new Error('REAL_SANDBOX_OPT_IN=YES 가 필요하다');
 if (!Number.isInteger(N_ORDERS) || N_ORDERS < 1 || N_ORDERS > 60) throw new Error('N_ORDERS 는 1-60 사이여야 한다(Sandbox rate limit 보호)');
 if (!Number.isInteger(CONCURRENCY) || CONCURRENCY < 1 || CONCURRENCY > 4) throw new Error('CONCURRENCY 는 1-4 사이여야 한다');
-for (const phase of PHASES) if (!['load', 'dbpause', 'crash', 'redeploy', 'kafka', 'orderpay', 'saturation'].includes(phase)) throw new Error(`알 수 없는 단계: ${phase}`);
+for (const phase of PHASES) if (!['load', 'dbpause', 'dbpartition', 'sigterm', 'crash', 'redeploy', 'kafka', 'orderpay', 'saturation'].includes(phase)) throw new Error(`알 수 없는 단계: ${phase}`);
 if (PHASES.includes('kafka') && !KAFKA_CONTAINER) throw new Error('kafka 단계는 KAFKA_CONTAINER 가 필요하다(run-local.sh 에 KAFKA=1)');
+if (PHASES.includes('dbpartition') && !TOXI_API_URL) throw new Error('dbpartition 단계는 TOXI_API_URL 이 필요하다(run-local.sh PHASES 에 dbpartition 포함)');
 if (!Number.isInteger(KAFKA_ORDERS) || KAFKA_ORDERS < 2 || KAFKA_ORDERS > 60) throw new Error('KAFKA_ORDERS 는 2-60 사이여야 한다');
 if (!Number.isInteger(KAFKA_REFUNDS) || KAFKA_REFUNDS < 2 || KAFKA_REFUNDS > KAFKA_ORDERS) throw new Error('KAFKA_REFUNDS 는 2 이상 KAFKA_ORDERS 이하여야 한다');
 if (!Number.isInteger(ORDERPAY_ORDERS) || ORDERPAY_ORDERS < 1 || ORDERPAY_ORDERS > 30) throw new Error('ORDERPAY_ORDERS 는 1-30 사이여야 한다');
@@ -159,6 +166,16 @@ function appLogCount(pattern) {
     return count;
   } catch { return null; }
 }
+/** 앱 로그에서 로그 레벨과 무관하게 정규식에 맞는 줄 수(정상 종료 INFO 줄 확인용). */
+function appLogCountAll(pattern) {
+  try {
+    let count = 0;
+    for (const file of readdirSync(PRIVATE).filter((f) => /^application(-restart-\d+|-redeploy)?\.log$/.test(f))) {
+      for (const line of readFileSync(`${PRIVATE}/${file}`, 'utf8').split('\n')) if (pattern.test(line)) count += 1;
+    }
+    return count;
+  } catch { return null; }
+}
 
 // ---------- 앱 재기동(kill -9) ----------
 const APP_PORT = new URL(BASE).port;
@@ -209,6 +226,14 @@ function startupDigest(logName, lines = 8) {
 }
 const pauseDb = () => execFileSync('docker', ['pause', PG_CONTAINER], { stdio: 'ignore' });
 const unpauseDb = () => execFileSync('docker', ['unpause', PG_CONTAINER], { stdio: 'ignore' });
+// ---------- 앱 DB 네트워크 단절(Toxiproxy hang) ----------
+const toxi = async (method, path, body) => {
+  const res = await fetch(`${TOXI_API_URL}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`toxiproxy ${method} ${path}: HTTP ${res.status}`);
+  return res.text();
+};
+const applyDbPartition = () => toxi('POST', `/proxies/${DB_PARTITION_PROXY}/toxics`, { name: 'db-partition', type: 'timeout', stream: 'upstream', toxicity: 1, attributes: { timeout: 0 } });
+const clearDbPartition = () => toxi('DELETE', `/proxies/${DB_PARTITION_PROXY}/toxics/db-partition`);
 
 // ---------- 주문 한 건 ----------
 const ORDER_STATE_SQL = (checkoutId) => `SELECT c.state, COALESCE(o.state, ''), COALESCE(cp.status, ''), COALESCE(cp.outcome, ''), COALESCE(cp.attempts, -1),
@@ -554,6 +579,44 @@ async function phaseFault(kind) {
       await sleep(DB_PAUSE_SECONDS * 1000);
       unpauseDb();
       event(`${label}:db-unpaused`);
+    } else if (kind === 'dbpartition') {
+      await applyDbPartition();
+      const appliedAtMs = Date.now();
+      event(`${label}:db-partition-applied`, { trigger, claims, waitedMs: appliedAtMs - t0, lastSampleAgeMs: queueBefore ? Date.now() - queueBefore.atMs : null, queueBefore });
+      // 단절 구간의 Hikari 상태(active, pending)를 1초 간격으로 표집한다.
+      const hikari = { samples: 0, maxActive: 0, maxPending: 0, last: null };
+      const deadline = Date.now() + DB_PARTITION_SECONDS * 1000;
+      while (Date.now() < deadline) {
+        const text = await prometheusText();
+        const active = parseMetric(text, 'hikaricp_connections_active');
+        const pending = parseMetric(text, 'hikaricp_connections_pending');
+        if (active !== null || pending !== null) {
+          hikari.samples += 1;
+          hikari.maxActive = Math.max(hikari.maxActive, active ?? 0);
+          hikari.maxPending = Math.max(hikari.maxPending, pending ?? 0);
+          hikari.last = { active, pending };
+        }
+        await sleep(Math.max(100, Math.min(1000, deadline - Date.now())));
+      }
+      await clearDbPartition();
+      event(`${label}:db-partition-cleared`, { heldMs: Date.now() - appliedAtMs, hikari });
+    } else if (kind === 'sigterm') {
+      appPid = listenerPid();
+      const sentAtMs = Date.now();
+      event(`${label}:sigterm-sent`, { trigger, claims, waitedMs: sentAtMs - t0, lastSampleAgeMs: queueBefore ? Date.now() - queueBefore.atMs : null, queueBefore });
+      process.kill(appPid, 'SIGTERM');
+      let exited = false;
+      for (let i = 0; i < 180; i += 1) { if (!alive(appPid)) { exited = true; break; } await sleep(250); }
+      const exitMs = Date.now() - sentAtMs;
+      if (!exited) {
+        process.kill(appPid, 'SIGKILL');
+        for (let i = 0; i < 40; i += 1) { if (!alive(appPid)) break; await sleep(250); }
+      }
+      event(`${label}:sigterm-exited`, { exitMs, graceful: exited });
+      restarts += 1;
+      spawnApp();
+      if (!(await healthy(180_000))) throw new Error('재기동한 ATLAS 가 180초 안에 healthy 가 되지 않았다');
+      event(`${label}:restarted`, { downMs: Date.now() - sentAtMs });
     } else {
       event(`${label}:kill`, { trigger, claims, waitedMs: Date.now() - t0, lastSampleAgeMs: queueBefore ? Date.now() - queueBefore.atMs : null, queueBefore });
       const r = await killAndRestart();
@@ -619,7 +682,7 @@ async function phaseFault(kind) {
   const finishedAtMs = Date.now();
 
   const orders = summarizeOrders([...live1, ...live2]);
-  const label = kind === 'dbpause' ? 'D' : 'K';
+  const label = kind === 'dbpause' ? 'D' : kind === 'dbpartition' ? 'P' : kind === 'sigterm' ? 'T' : 'K';
   check(`${label}1`, `장애 wave 주문 ${live1.length}건 수렴`, live1.length, live1.filter((r) => r.converged).length);
   check(`${label}2`, `대조 wave 주문 ${live2.length}건 수렴`, live2.length, live2.filter((r) => r.converged).length);
   check(`${label}3`, `환불 ${refundTargets.length}건 수렴`, refundTargets.length, refundTargets.filter((r) => r.refundConverged).length);
@@ -628,7 +691,14 @@ async function phaseFault(kind) {
   writeFileSync(`${RESULTS_DIR}/${kind}-orders.json`, JSON.stringify(recs.map(publicRec), null, 1), { mode: 0o600 });
   writeFileSync(`${RESULTS_DIR}/${kind}-backlog-samples.json`, JSON.stringify(sampler.samples), { mode: 0o600 });
   return {
-    phase: kind, params: { DB_PAUSE_SECONDS, CONVERGE_MS }, events, orders,
+    phase: kind, params: { DB_PAUSE_SECONDS, DB_PARTITION_SECONDS, CONVERGE_MS }, events, orders,
+    logCounts: kind === 'dbpartition' || kind === 'sigterm' ? {
+      connectionNotAvailable: appLogCount(/Connection is not available/),
+      cannotGetJdbc: appLogCount(/CannotGetJdbcConnectionException/),
+      sqlTransient: appLogCount(/SQLTransientConnectionException/),
+      gracefulShutdownStart: appLogCountAll(/Commencing graceful shutdown/),
+      gracefulShutdownComplete: appLogCountAll(/Graceful shutdown complete/),
+    } : undefined,
     wave1: live1.map((r) => ({ n: r.n, captureHttp: r.captureStatus ?? 'none', convergedWithoutRetry: r.convergedWithoutRetry, retriedReturn: Boolean(r.retriedReturn), retryReturnStatus: r.retryReturnStatus, converged: r.converged,
       attempts: r.final ? { checkoutProcess: r.final.cpAttempts, orderProcess: r.final.opAttempts } : null })),
     refunds: summarizeRefunds(refundTargets),
@@ -791,12 +861,30 @@ async function phaseKafka() {
   const snapshot = (trySql(snapshotSql) ?? '').split('\t').map(Number);
   const [outPending, outPublished, outDone, resultRows, ordersCompleted] = snapshot;
   const pausedAtMs = Date.now();
-  pauseKafka();
-  event('fault:broker-paused', { trigger, claims, waitedMs: pausedAtMs - t0, refundOutbox: { pending: outPending, published: outPublished, done: outDone }, resultOutboxRows: resultRows, refundsAlreadyCompleted: ordersCompleted });
+  const stopMode = Boolean(KAFKA_STOP_CONTAINER);
+  const faultContainer = stopMode ? KAFKA_STOP_CONTAINER : KAFKA_CONTAINER;
+  if (stopMode) execFileSync('docker', ['stop', '-t', '0', faultContainer], { stdio: 'ignore' });
+  else pauseKafka();
+  event(stopMode ? 'fault:broker-stopped' : 'fault:broker-paused', { trigger, claims, waitedMs: pausedAtMs - t0, refundOutbox: { pending: outPending, published: outPublished, done: outDone }, resultOutboxRows: resultRows, refundsAlreadyCompleted: ordersCompleted });
   await sleep(KAFKA_PAUSE_SECONDS * 1000);
-  unpauseKafka();
+  if (stopMode) execFileSync('docker', ['start', faultContainer], { stdio: 'ignore' });
+  else unpauseKafka();
   const unpausedAtMs = Date.now();
-  event('fault:broker-unpaused', { pausedForMs: unpausedAtMs - pausedAtMs });
+  event(stopMode ? 'fault:broker-started' : 'fault:broker-unpaused', { pausedForMs: unpausedAtMs - pausedAtMs, container: stopMode ? 'kafka-stop-target' : undefined });
+  if (stopMode) {
+    // broker 가 다시 ISR 에 합류해 under-replicated partition 이 0이 될 때까지 최대 60초 기다린다.
+    const deadline = Date.now() + 60_000;
+    let underReplicated = -1;
+    while (Date.now() < deadline) {
+      try {
+        const out = kafkaTool('kafka-topics.sh', ['--describe', '--under-replicated-partitions']);
+        underReplicated = out.split('\n').filter((l) => l.includes('Topic:')).length;
+        if (underReplicated === 0) break;
+      } catch { /* 재시작 직후 admin 응답 실패 가능 */ }
+      await sleep(2000);
+    }
+    event('fault:broker-in-sync', { underReplicated, waitedMs: Date.now() - unpausedAtMs });
+  }
   await Promise.allSettled(calls);
   await Promise.all(faultTargets.map(async (rec) => {
     const first = await waitUntil(() => refundState(rec.orderId), refundConvergedKafka, 90_000);
@@ -861,6 +949,10 @@ async function phaseKafka() {
       findings.filter((f) => f.check === 'REFUND_RESULT_OUTBOX_ORDER_MISMATCH' && f.status === 'OPEN').reduce((a, f) => a + f.count, 0), mismatchRows]);
   check('K9', `Kafka 로 환불 command event ${targets.length}건 이상, 결과 event ${targets.length}건 이상 전달(이 단계 주문 수 기준)`, [true, true],
     [offsets.refund - offsetsBeforeRefunds.refund >= targets.length, offsets.payment - offsetsBeforeRefunds.payment >= targets.length]);
+  const inboxDone = (consumer) => inbox.filter((r) => r.consumer === consumer && r.status === 'DONE').reduce((a, r) => a + r.count, 0);
+  check('K10', `topic 의 distinct event-id 가 환불 ${targets.length}건, 결과 ${targets.length}건과 같고 event_inbox DONE 이 소비자별 ${targets.length}행(발행 event 와 소비 event 비교)`,
+    [targets.length, targets.length, targets.length, targets.length],
+    [topicDump.refund.distinctEventIds, topicDump.payment.distinctEventIds, inboxDone('refund-payment-event'), inboxDone('payment-refund-result')]);
   observe('K', 'topic 끝 offset 합(환불 시작 전 → 끝)', { before: offsetsBeforeRefunds, after: offsets });
   observe('K', 'consumer group lag', lags);
   observe('K', 'outbox 상태별 행 수와 attempts', outboxTotals);
@@ -875,7 +967,7 @@ async function phaseKafka() {
   writeFileSync(`${RESULTS_DIR}/kafka-orders.json`, JSON.stringify(recs.map(publicRec), null, 1), { mode: 0o600 });
   writeFileSync(`${RESULTS_DIR}/kafka-backlog-samples.json`, JSON.stringify(sampler.samples), { mode: 0o600 });
   return {
-    phase: 'kafka', params: { KAFKA_ORDERS, KAFKA_REFUNDS, KAFKA_PAUSE_SECONDS, CONCURRENCY, CONVERGE_MS }, events, ordersWallSeconds,
+    phase: 'kafka', params: { KAFKA_ORDERS, KAFKA_REFUNDS, KAFKA_PAUSE_SECONDS, CONCURRENCY, CONVERGE_MS, brokerFault: stopMode ? 'stop' : 'pause' }, events, ordersWallSeconds,
     orders: summarizeOrders(recs), control: summarizeRefunds(controlTargets), fault: summarizeRefunds(faultTargets),
     faultDetail: faultTargets.map((r) => ({ n: r.n, firstApiHttp: r.refundFirstStatus ?? 'none', firstApiMs: r.refundFirstApiMs, error: r.refundError, convergedWithoutRetry: r.refundConvergedWithoutRetry,
       retried: Boolean(r.refundRetried), retryHttp: r.refundRetryStatus, converged: r.refundConverged, convergedAfterUnpauseMs: r.refundConvergedAfterUnpauseMs, convergedFromRequestMs: r.refundConvergedMs })),
@@ -1159,6 +1251,7 @@ try {
 } finally {
   try { unpauseDb(); } catch { /* 이미 풀려 있다 */ }
   if (KAFKA_CONTAINER) { try { unpauseKafka(); } catch { /* 이미 풀려 있다 */ } }
+  if (TOXI_API_URL) { try { await clearDbPartition(); } catch { /* proxy 가 이미 없다 */ } }
   await closeBrowser();
   writeFileSync(`${RESULTS_DIR}/app-log-digest.txt`, appLogDigest(), { mode: 0o600 });
   const failed = checks.filter((c) => !c.pass);
