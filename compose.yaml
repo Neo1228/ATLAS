@@ -1,4 +1,30 @@
 services:
+  # 환불 command outbox와 결과 event의 기본 브로커(ADR-0219). 토픽 자동 생성을 켜서 빈 DB에서도 기동한다.
+  kafka:
+    image: apache/kafka:3.9.1
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,HOST://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,HOST://127.0.0.1:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "127.0.0.1:${ATLAS_KAFKA_HOST_PORT:-9092}:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 3s
+      timeout: 10s
+      retries: 40
   postgres:
     image: postgres:18.6
     volumes:
@@ -39,6 +65,8 @@ services:
       ATLAS_JWT_SIGNING_SECRET: ${ATLAS_JWT_SIGNING_SECRET:-}
       # 단일 replica 로컬 스택 전용 기본값. replica를 늘리거나 재시작 후에도 토큰을 유지하려면 ATLAS_JWT_SIGNING_SECRET을 지정하고 false로 설정.
       ATLAS_JWT_ALLOW_EPHEMERAL_KEY: ${ATLAS_JWT_ALLOW_EPHEMERAL_KEY:-true}
+      ATLAS_REFUND_OUTBOX_BOOTSTRAP_SERVERS: ${ATLAS_REFUND_OUTBOX_BOOTSTRAP_SERVERS:-kafka:9092}
+      ATLAS_PAYMENT_OUTBOX_BOOTSTRAP_SERVERS: ${ATLAS_PAYMENT_OUTBOX_BOOTSTRAP_SERVERS:-kafka:9092}
       SPRING_MAIL_HOST: ${ATLAS_SMTP_HOST:-mailpit}
       SPRING_MAIL_PORT: ${ATLAS_SMTP_PORT:-1025}
       ATLAS_PAYMENT_PROVIDER: ${ATLAS_PAYMENT_PROVIDER:-disabled}

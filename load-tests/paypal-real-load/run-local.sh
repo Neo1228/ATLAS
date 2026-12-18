@@ -12,7 +12,10 @@
 #   KAFKA=1      broker(compose profile kafka)를 띄우고 환불 command outbox, 환불 결과 event outbox, 비동기 결과 반영 flag 를 켠다(EXP-234).
 #                환불 topic 4개(DLQ 포함)를 만들고 broker 컨테이너 이름을 KAFKA_CONTAINER 로 load-flow.mjs 에 넘긴다. PHASES 에 kafka 를 쓴다.
 #   KAFKA_BROKERS=3  KAFKA=1 과 함께 KRaft broker 3개(compose profile kafka3, 복제 계수 3, min.insync.replicas 2)를 쓴다(EXP-237).
-#                호스트 포트는 KAFKA_PORT, KAFKA_PORT+1, KAFKA_PORT+2 이고 kafka2 컨테이너를 KAFKA_STOP_CONTAINER 로 넘겨 단계가 stop/start 한다.
+#                호스트 포트는 KAFKA_PORT, KAFKA_PORT+1, KAFKA_PORT+2 이다. 장애 wave 에서 KAFKA_STOP_COUNT(기본 1)개 컨테이너를 stop/start 하고,
+#                KAFKA_STOP_CONTROLLER=1 이면 실행 전 조회한 활성 controller broker 를 정지 집합에 먼저 넣는다. 남는 컨테이너를 KAFKA_ADMIN_CONTAINER 로 넘긴다(EXP-240).
+#   KAFKA_DEFAULT_FLAGS=1  KAFKA=1 과 함께 broker 와 topic 만 준비하고 outbox, async, scanner 환경 변수를 앱에 넣지 않는다(기본값 경로 검증, EXP-240).
+#                앱 기본 bootstrap(localhost:9092)과 맞도록 KAFKA_PORT=9092 와 KAFKA_BROKERS=1 이 필요하다.
 #   PHASES 에 dbpartition 이 있으면 toxiproxy(profile dbpartition)를 띄우고 앱 DB 주소를 proxy 호스트 포트(TOXI_DB_PORT)로 보낸다(EXP-237).
 #   APP_EXTRA_ENV_ADD="NAME=value ..."  비밀이 아닌 환경 변수를 앱에 더한다(예: 이전 release jar 의 payment-process flag 를 false 로)
 #   INITIAL_STOCK  SKU 초기 재고(기본 2000, saturation 단계는 20000)
@@ -40,6 +43,7 @@ export KAFKA_PORT=${KAFKA_PORT:-19892}
 export KAFKA_PORT2=${KAFKA_PORT2:-$((KAFKA_PORT + 1))}
 export KAFKA_PORT3=${KAFKA_PORT3:-$((KAFKA_PORT + 2))}
 export KAFKA_BROKERS=${KAFKA_BROKERS:-1}
+export KAFKA_STOP_COUNT=${KAFKA_STOP_COUNT:-1}
 export TOXI_API_PORT=${TOXI_API_PORT:-19880}
 export TOXI_DB_PORT=${TOXI_DB_PORT:-19844}
 export TOXI_API_URL="http://127.0.0.1:$TOXI_API_PORT"
@@ -188,13 +192,37 @@ kafka_env=''
 if [[ ${KAFKA:-} == 1 ]]; then
     if [[ $KAFKA_BROKERS == 3 ]]; then
         kafka_container=$("${compose[@]}" --profile kafka3 ps -q kafka1)
-        kafka_stop_container=$("${compose[@]}" --profile kafka3 ps -q kafka2)
-        [[ -n $kafka_stop_container ]] || fail 'Kafka stop 대상 컨테이너를 찾지 못했다.'
-        export KAFKA_STOP_CONTAINER="$kafka_stop_container"
+        kafka2_id=$("${compose[@]}" --profile kafka3 ps -q kafka2)
+        kafka3_id=$("${compose[@]}" --profile kafka3 ps -q kafka3)
+        [[ -n $kafka_container && -n $kafka2_id && -n $kafka3_id ]] || fail 'Kafka 컨테이너를 찾지 못했다.'
+        [[ $KAFKA_STOP_COUNT =~ ^[1-2]$ ]] || fail 'KAFKA_STOP_COUNT 는 1 또는 2 여야 한다.'
+        # 활성 KRaft controller 를 조회해 KAFKA_STOP_CONTROLLER=1 이면 그 broker 를 정지 집합에 넣는다.
+        active_controller_node=$(docker exec "$kafka_container" /opt/kafka/bin/kafka-metadata-quorum.sh --bootstrap-server localhost:9092 describe --status 2>/dev/null \
+            | awk '/^LeaderId:/ {print $2; exit}') || active_controller_node=''
+        [[ $active_controller_node =~ ^[1-3]$ ]] || fail "활성 Kafka controller 를 조회하지 못했다: $active_controller_node"
+        export KAFKA_ACTIVE_CONTROLLER_NODE="$active_controller_node"
+        case $active_controller_node in
+            1) controller_id=$kafka_container ;;
+            2) controller_id=$kafka2_id ;;
+            3) controller_id=$kafka3_id ;;
+        esac
+        stop_ids=()
+        if [[ ${KAFKA_STOP_CONTROLLER:-} == 1 ]]; then stop_ids+=("$controller_id"); fi
+        if (( ${#stop_ids[@]} < KAFKA_STOP_COUNT )); then stop_ids+=("$kafka2_id"); fi
+        if (( ${#stop_ids[@]} < KAFKA_STOP_COUNT )); then stop_ids+=("$kafka3_id"); fi
+        kafka_stop_containers=$(IFS=,; echo "${stop_ids[*]}")
+        export KAFKA_STOP_CONTAINERS="$kafka_stop_containers"
+        admin_id=''
+        for id in "$kafka_container" "$kafka2_id" "$kafka3_id"; do
+            if [[ ",$kafka_stop_containers," != *",$id,"* ]]; then admin_id=$id; break; fi
+        done
+        [[ -n $admin_id ]] || fail 'Kafka admin 용 생존 컨테이너를 찾지 못했다.'
+        export KAFKA_ADMIN_CONTAINER="$admin_id"
         replay_factor=3
         topic_isr=2
     else
         kafka_container=$("${compose[@]}" --profile kafka ps -q kafka)
+        export KAFKA_ADMIN_CONTAINER="$kafka_container"
         replay_factor=1
         topic_isr=1
     fi
@@ -212,12 +240,18 @@ if [[ ${KAFKA:-} == 1 ]]; then
     else
         bootstrap="127.0.0.1:$KAFKA_PORT"
     fi
-    # 환불 command outbox(order 쪽 기록, relay, consumer)와 환불 결과 event outbox(payment 쪽 기록, relay, consumer), 결과의 비동기 반영.
-    kafka_env="ATLAS_REFUND_OUTBOX_ENABLED=true ATLAS_REFUND_OUTBOX_RELAY_ENABLED=true ATLAS_REFUND_OUTBOX_CONSUMER_ENABLED=true ATLAS_REFUND_OUTBOX_BOOTSTRAP_SERVERS=$bootstrap"
-    kafka_env="$kafka_env ATLAS_PAYMENT_OUTBOX_ENABLED=true ATLAS_PAYMENT_OUTBOX_RELAY_ENABLED=true ATLAS_PAYMENT_OUTBOX_CONSUMER_ENABLED=true ATLAS_PAYMENT_OUTBOX_BOOTSTRAP_SERVERS=$bootstrap"
-    kafka_env="$kafka_env ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY=true"
-    # shadow 대사 scanner(ADR-0214)를 5초 간격으로 켜서 환불 결과 event 의 미전달, 주문 불일치 finding 을 단계 안에서 확인한다(기본 5분 주기, 기본 stale 기준 5분은 그대로).
-    kafka_env="$kafka_env ATLAS_RECONCILIATION_SCANNER_ENABLED=true ATLAS_RECONCILIATION_SCANNER_INITIAL_DELAY=PT10S ATLAS_RECONCILIATION_SCANNER_POLL_INTERVAL=PT5S"
+    if [[ ${KAFKA_DEFAULT_FLAGS:-} == 1 ]]; then
+        # 앱 기본값 경로 검증: flag 와 bootstrap 을 하나도 넣지 않는다. 기본 bootstrap 은 localhost:9092 다.
+        [[ $KAFKA_BROKERS == 1 && $KAFKA_PORT == 9092 ]] || fail 'KAFKA_DEFAULT_FLAGS=1 은 KAFKA_BROKERS=1 과 KAFKA_PORT=9092 가 필요하다.'
+        kafka_env=''
+    else
+        # 환불 command outbox(order 쪽 기록, relay, consumer)와 환불 결과 event outbox(payment 쪽 기록, relay, consumer), 결과의 비동기 반영.
+        kafka_env="ATLAS_REFUND_OUTBOX_ENABLED=true ATLAS_REFUND_OUTBOX_RELAY_ENABLED=true ATLAS_REFUND_OUTBOX_CONSUMER_ENABLED=true ATLAS_REFUND_OUTBOX_BOOTSTRAP_SERVERS=$bootstrap"
+        kafka_env="$kafka_env ATLAS_PAYMENT_OUTBOX_ENABLED=true ATLAS_PAYMENT_OUTBOX_RELAY_ENABLED=true ATLAS_PAYMENT_OUTBOX_CONSUMER_ENABLED=true ATLAS_PAYMENT_OUTBOX_BOOTSTRAP_SERVERS=$bootstrap"
+        kafka_env="$kafka_env ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY=true"
+        # shadow 대사 scanner(ADR-0214)를 5초 간격으로 켜서 환불 결과 event 의 미전달, 주문 불일치 finding 을 단계 안에서 확인한다(기본 5분 주기, 기본 stale 기준 5분은 그대로).
+        kafka_env="$kafka_env ATLAS_RECONCILIATION_SCANNER_ENABLED=true ATLAS_RECONCILIATION_SCANNER_INITIAL_DELAY=PT10S ATLAS_RECONCILIATION_SCANNER_POLL_INTERVAL=PT5S"
+    fi
 fi
 # saturation 단계는 구매자 한 명이 열린 checkout 을 계속 만들므로 구매자별 열린 checkout 과 예약 수량 한도를 올린다(ADR-0127 의 기본값 1, 50 은 그대로 둔 채 이 시험에서만).
 saturation_env=''
@@ -229,11 +263,16 @@ fi
 export PRIVATE_DIR="$private" BASE_URL="http://127.0.0.1:$APP_PORT" MAIL_API_URL="http://127.0.0.1:$MAIL_API_PORT"
 if [[ ${PHASES:-load} == *dbpartition* ]]; then export DB_PORT="$TOXI_DB_PORT"; else export DB_PORT="$APP_PG_PORT"; fi
 export DIRECT_PAYPAL=YES
-export KAFKA_STOP_CONTAINER="${KAFKA_STOP_CONTAINER:-}"
+export KAFKA_STOP_CONTAINERS="${KAFKA_STOP_CONTAINERS:-}"
+export KAFKA_ADMIN_CONTAINER="${KAFKA_ADMIN_CONTAINER:-}"
+export KAFKA_ACTIVE_CONTROLLER_NODE="${KAFKA_ACTIVE_CONTROLLER_NODE:-}"
 export TOXI_API_URL TOXI_DB_PROXY
 export ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true
 # 부하 하네스가 한 origin(127.0.0.1)에서 가입과 로그인을 반복하므로 인증 origin 한도만 올린다(EXP-231 과 같은 값).
 export APP_EXTRA_ENV="ATLAS_AUTH_THROTTLE_ORIGIN_LIMIT=100000 $kafka_env $saturation_env ${APP_EXTRA_ENV_ADD:-}"
+if [[ ${KAFKA:-} == 1 ]]; then
+    printf 'KAFKA env(앱 추가): %s\n' "${kafka_env:-<없음>}" >&2
+fi
 if [[ ${JFR:-} == 1 ]]; then
     export APP_EXTRA_JAVA_OPTS="-XX:StartFlightRecording=settings=profile,name=exp233"
 fi

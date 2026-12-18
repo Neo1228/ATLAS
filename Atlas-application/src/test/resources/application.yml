@@ -19,7 +19,23 @@ atlas:
   security:
     jwt:
       allow-ephemeral-key: true
+  refund:
+    result-event:
+      # 시험은 브로커 없이 돌므로 동기 reconcile 경로를 유지한다. 브로커 경로는 outbox 시험이 따로 켠다.
+      async-delivery: false
+    outbox:
+      enabled: false
+      relay:
+        enabled: false
+      consumer:
+        enabled: false
   payment:
+    outbox:
+      enabled: false
+      relay:
+        enabled: false
+      consumer:
+        enabled: false
     paypal:
       webhook-retry:
         worker:
