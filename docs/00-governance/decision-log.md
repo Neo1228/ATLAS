@@ -328,6 +328,7 @@
 | D-316 | ✓ 확정 | 환불 outbox와 결과 event flag 기본값 true jar를 flag 환경 변수 0건으로 실행해 주문 4건과 환불 2건이 수렴하고 두 outbox와 `event_inbox` `DONE`, 중복 0임을 확인. Kafka 3 broker에서 broker 2개 정지와 활성 controller(node 2) 정지 20초 모두 relay 실패 뒤 자동 수렴하고 DLQ 0, lag 0, event-id 유실 0이며 broker 2개 정지 run은 payment topic 중복 record 2건을 inbox duplicate 2가 흡수해 Business 중복 0. campaign 주문 취소와 만료는 주문 terminal, ticket 종료, 예약 RELEASED, `order_payment_process` 행 0, capture와 환불 0. V41 rollback SQL은 오류 없이 트리거, 함수 2개, 표 2개, Flyway 41 행을 지우고 원장과 투영 DB는 유지하지만 같은 jar 재기동은 Flyway 검증 오류로 실패 | [EXP-240](../03-experiments/EXP-240-default-event-path-and-last-faults.md), [#1364](https://github.com/Neo1228/ATLAS/issues/1364), [#1362](https://github.com/Neo1228/ATLAS/issues/1362), [#1363](https://github.com/Neo1228/ATLAS/issues/1363) |
 | D-317 | ✓ 확정 | `spring.flyway.out-of-order=true` 기본 설정과 rollback 뒤 같은 jar 재적용 회귀 시험 | [EXP-241](../03-experiments/EXP-241-flyway-rollback-reapply.md) |
 | D-318 | ✓ 확정 | rollback 뒤 시드 데이터 보존, 이전 release jar 주문과 환불, 자연 10분 만료 관찰 | [EXP-242](../03-experiments/EXP-242-rollback-data-oldjar-and-natural-expiry.md) |
+| D-319 | ✓ 확정 | 10만 원장 항목 rollback 보존과 기본 경로 반복 관찰 | [EXP-243](../03-experiments/EXP-243-rollback-volume-and-path-repeat.md) |
 
 <!-- markdownlint-disable MD033 -->
 

@@ -27,7 +27,7 @@
 
 ## 한계
 
-- 시드 데이터는 통합 시험용 소량 행, 운영 규모 데이터 시험 0건
+- 시드 데이터는 통합 시험용 소량 행, [EXP-243](EXP-243-rollback-volume-and-path-repeat.md)에서 10만 원장 항목 시험 추가
 - 자연 만료 run은 호스트 부하가 높아 `LOAD_WAIT_SECONDS=1`로 시작, 시작 시 load1은 7.98. 시간 값은 맥락용
 - 이전 jar 주문과 환불 run은 1회 실행
 - 하네스가 `elapsedMs`와 `expiresAt`을 관찰 값에 넣도록 고친 시점은 run 뒤, run 결과 파일에 두 필드 기록 0건
