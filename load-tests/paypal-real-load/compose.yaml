@@ -1,0 +1,88 @@
+# 실제 PayPal Sandbox 부하와 장애 실험의 보조 인프라(로컬 전용). ATLAS 는 호스트 JVM 이고 여기에는
+# 앱 PostgreSQL, Mailpit 과 EVIDENCE=1 일 때만 쓰는 관측 도구(Prometheus, postgres-exporter, Grafana, image renderer)만 둔다.
+# 공개 포트는 전부 loopback 에만 바인딩한다. Prometheus 설정은 run-local.sh 가 앱 포트를 넣어 만든다.
+x-label: &label
+  labels:
+    atlasexp: ${ATLAS_EXP_TAG:-paypal-real-load}
+
+services:
+  app-postgres:
+    <<: *label
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-atlas-real-local}
+    ports:
+      - "127.0.0.1:${APP_PG_PORT:-19843}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  mailpit:
+    <<: *label
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "127.0.0.1:${MAIL_SMTP_PORT:-19826}:1025"
+      - "127.0.0.1:${MAIL_API_PORT:-19825}:8025"
+
+  # 앱 JVM 이 죽거나 DB 가 멈춰도 지표가 이어지도록 process 표와 outbox 표의 상태를 앱과 별개로 센다.
+  app-postgres-exporter:
+    <<: *label
+    profiles: ["evidence"]
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    command: ["--extend.query-path=/etc/postgres_exporter/queries.yml"]
+    environment:
+      DATA_SOURCE_URI: app-postgres:5432/atlas?sslmode=disable
+      DATA_SOURCE_USER: atlas
+      DATA_SOURCE_PASS: ${DB_PASSWORD:-atlas-real-local}
+    volumes:
+      - ./grafana/queries.yml:/etc/postgres_exporter/queries.yml:ro
+    depends_on:
+      app-postgres:
+        condition: service_healthy
+
+  prometheus:
+    <<: *label
+    profiles: ["evidence"]
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ${PROMETHEUS_CONFIG:?run-local.sh 가 만든 prometheus.yml 경로}:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${PROM_PORT:-19890}:9090"
+
+  grafana:
+    <<: *label
+    profiles: ["evidence"]
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-only-change-me}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_RENDERING_SERVER_URL: http://grafana-image-renderer:8081/render
+      GF_RENDERING_CALLBACK_URL: http://grafana:3000/
+      GF_RENDERING_RENDERER_TOKEN: local-render-token
+      APP_DB_PASSWORD: ${DB_PASSWORD:-atlas-real-local}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-13113}:3000"
+    depends_on:
+      - prometheus
+      - grafana-image-renderer
+
+  grafana-image-renderer:
+    <<: *label
+    profiles: ["evidence"]
+    # 루트 compose.yaml 과 같은 pinned digest. 공식 Image Renderer 만 쓴다.
+    image: grafana/grafana-image-renderer@sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e
+    environment:
+      AUTH_TOKEN: local-render-token
+    expose:
+      - "8081"

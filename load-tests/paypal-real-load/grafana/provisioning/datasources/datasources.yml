@@ -1,0 +1,17 @@
+apiVersion: 1
+datasources:
+  - name: ATLAS-Prom
+    uid: real-load-prom
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData: { timeInterval: 2s }
+  - name: app-db
+    uid: real-load-app
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: app-postgres:5432
+    user: atlas
+    jsonData: { database: atlas, sslmode: disable, postgresVersion: 1800 }
+    secureJsonData: { password: "${APP_DB_PASSWORD}" }

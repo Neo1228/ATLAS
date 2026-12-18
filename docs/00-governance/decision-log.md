@@ -314,9 +314,11 @@
 | D-302 | ✓ 확정 | 환불 결과 outbox 미전달과 주문 환불 불일치를 기존 reconciliation scanner의 shadow 검사로 기록 | [ADR-0214](../02-decisions/adr/ADR-0214-refund-result-event-shadow-reconciliation.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 | D-306 | ✓ 확정 | process manager 3종을 시험 기본 경로로 전환하고 old path와 flag 삭제 | [ADR-0218](../02-decisions/adr/ADR-0218-process-manager-cutover-gate-result.md), [#1364](https://github.com/Neo1228/ATLAS/issues/1364) |
 | D-307 | ✓ 확정 | 취소 fence, startCheckout, 환불 예약, application seller 경로를 교차 모듈 transaction 밖 순차 단계로 분리 | [ADR-0219](../02-decisions/adr/ADR-0219-cross-module-transaction-split.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
+| D-309 | ✓ 확정 | cutover 뒤 process manager 경로를 실제 PayPal Sandbox 부하와 DB pause, kill -9, 이전 release 재배포로 검증하고 관찰한 범위와 실행 0건 범위를 runbook 장애 표에 분리 기록 | [EXP-233](../03-experiments/EXP-233-real-paypal-load-and-fault.md), [#1364](https://github.com/Neo1228/ATLAS/issues/1364), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 | D-303 | ✓ 확정 | 결제 준비를 order transaction 밖으로 옮기고 SKU 재고 pool 생성을 옵트인 outbox로 분리 | [ADR-0215](../02-decisions/adr/ADR-0215-checkout-prepare-and-sku-pool-transaction-split.md), [#1362](https://github.com/Neo1228/ATLAS/issues/1362) |
 | D-305 | ✓ 확정 | EDA cutover를 경계별 flag와 rollback, 대사 통과 조건으로 수행하고 실행 증거 없는 항목은 미실행 표기 | [ADR-0217](../02-decisions/adr/ADR-0217-eda-cutover-and-rollback-procedure.md), [#1364](https://github.com/Neo1228/ATLAS/issues/1364) |
 | D-304 | ✓ 확정 | 잔여 경계 분류, admission tombstone 정리의 교차 소유 SQL 제거, application 직접 접근 예외 0건 | [ADR-0216](../02-decisions/adr/ADR-0216-remaining-boundary-classification-and-execution-units.md), [#1363](https://github.com/Neo1228/ATLAS/issues/1363) |
+| D-308 | ✓ 확정 | `inventory-location`을 별도 JVM과 PostgreSQL로 실행하는 경계로 확정. 정지 중 checkout은 종결하지 않고 재시작 뒤 같은 reservation ID로 수렴, rollback은 runtime 정지 뒤 `atlas.order-inventory-reservation.enabled=false`(복귀 실행 0건) | [ADR-0220](../02-decisions/adr/ADR-0220-separate-runtime-execution-result.md), [EXP-232](../03-experiments/EXP-232-separate-runtime-verification.md), [#1363](https://github.com/Neo1228/ATLAS/issues/1363) |
 
 <!-- markdownlint-disable MD033 -->
 

@@ -6,6 +6,7 @@
 # - DB·메일은 실험 전용 로컬 컨테이너만 허용한다.
 # - DIRECT_PAYPAL=YES: Toxiproxy 없이 실제 Sandbox 호스트로 직접 나간다(hosts 파일 불필요, 장애 주입 없는 e2e).
 # - APP_EXTRA_ENV: 비밀이 아닌 `NAME=value` 공백 구분 목록을 앱 환경에 더한다(예: location endpoint).
+# - ATLAS_APP_JAR: 기본 빌드 산출물 대신 쓸 jar 경로(이전 release 로 재배포하는 rollback 실험용).
 # - APP_EXTRA_ARGS: `--property=value` 공백 구분 목록을 Spring 인자로 더한다. application.yml에 `${ENV}`가 없는
 #   하이픈 상위 경로(atlas.order-inventory-reservation.*)는 환경 변수가 닿지 않으므로 인자로만 켠다.
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
@@ -66,7 +67,7 @@ exec env -i PATH="$PATH" HOME="$private" \
   HOSTS_FILE="$hosts_file" \
   APP_EXTRA_ARGS="${APP_EXTRA_ARGS:-}" \
   APP_EXTRA_JAVA_OPTS="${APP_EXTRA_JAVA_OPTS:-}" \
-  APP_JAR="$root/Atlas-application/build/libs/Atlas-application.jar" \
+  APP_JAR="${ATLAS_APP_JAR:-$root/Atlas-application/build/libs/Atlas-application.jar}" \
   /bin/bash -c '
     IFS= read -r PAYPAL_CLIENT_ID || exit 1
     IFS= read -r PAYPAL_CLIENT_SECRET || exit 1
