@@ -130,7 +130,12 @@ export function createSandboxSession(cfg) {
       { token: sellerToken, body: { skuId, priceWon: UNIT_PRICE_WON, initialStock: INITIAL_STOCK } }), 201, 'sku');
     return { sellerId, skuId, seller };
   }
-  async function createCheckout(catalog, buyer, n, quantity = 1) {
+  /**
+   * @param {object} [options]
+   * @param {(query: string) => Promise<unknown>} [options.sqlAsync] 주면 FX fixture INSERT 를 이 함수로 보낸다(포화 측정이 docker exec 를 건마다 띄우지 않게
+   *   상주 psql 연결을 쓰는 용도). 이 경우 삽입 확인 SELECT 는 생략하고, fixture 가 없으면 결제 제출이 환율 조회 실패로 드러난다.
+   */
+  async function createCheckout(catalog, buyer, n, quantity = 1, options = {}) {
     const ref = encodeURIComponent(buyer.buyerRef);
     expect(await api('PUT', `/api/buyers/${ref}/cart/items/${catalog.sellerId}/${encodeURIComponent(catalog.skuId)}`,
       { token: buyer.accessToken, body: { quantity } }), 200, 'cart');
@@ -142,13 +147,53 @@ export function createSandboxSession(cfg) {
     // 건너뛴다. 실제 PayPal 금액은 이 스냅샷으로 결정되고 ADR-0030 불변식은 그대로 검증된다.
     const totalWon = Number(checkout.totalWon);
     if (!Number.isInteger(totalWon) || totalWon <= 0 || totalWon > 10_000) throw new Error('소액 checkout 만 허용한다');
-    sql(`INSERT INTO payment_attempt (attempt_id, checkout_id, state, payment_phase, authorization_active, total_won,
+    const insert = `INSERT INTO payment_attempt (attempt_id, checkout_id, state, payment_phase, authorization_active, total_won,
         provider_currency, provider_amount_minor, fx_rate_won_per_usd, fx_rate_source, fx_rate_as_of)
       VALUES (uuidv7(), '${checkoutId}', 'NOT_STARTED', 'AUTHORIZATION', false, ${totalWon},
-        'USD', round(${totalWon}::numeric / ${SYNTHETIC_RATE} * 100), ${SYNTHETIC_RATE}, 'SYNTHETIC_FIXTURE', current_date);`);
+        'USD', round(${totalWon}::numeric / ${SYNTHETIC_RATE} * 100), ${SYNTHETIC_RATE}, 'SYNTHETIC_FIXTURE', current_date);`;
+    if (options.sqlAsync) {
+      await options.sqlAsync(insert);
+      return { checkoutId, buyer };
+    }
+    sql(insert);
     const inserted = sql(`SELECT count(*) FROM payment_attempt WHERE checkout_id = '${checkoutId}' AND fx_rate_source = 'SYNTHETIC_FIXTURE' AND state = 'NOT_STARTED';`);
     if (inserted !== '1') throw new Error('FX fixture attempt 생성 실패');
     return { checkoutId, buyer };
+  }
+
+  // ---------- campaign 주문(주문 단위 결제 경로, order_payment_process) ----------
+  /** 같은 SKU 에 admission policy 를 두고 campaign 하나를 만들어 연다(policy 가 없으면 대기열 참가가 400). 판매자 토큰으로 호출한다. */
+  async function setupCampaign(catalog, queueTicketTtlSeconds = 900, maxActiveCheckouts = 10) {
+    const sellerToken = (await catalog.seller.relogin()).accessToken;
+    expect(await api('PUT', `/api/sellers/${catalog.sellerId}/skus/${encodeURIComponent(catalog.skuId)}/admission-policy`,
+      { token: sellerToken, body: { maxActiveCheckouts } }), 200, 'admission-policy');
+    const campaign = expect(await api('POST', '/api/campaigns',
+      { token: sellerToken, body: { sellerId: catalog.sellerId, skuId: catalog.skuId, queueTicketTtlSeconds } }), 201, 'campaign');
+    const campaignId = uuidOnly(campaign.campaignId);
+    expect(await api('POST', `/api/campaigns/${campaignId}/open`, { token: sellerToken }), 200, 'campaign-open');
+    return { campaignId };
+  }
+  /**
+   * 대기열 참가, ticket 로 주문 시작(RESERVED), FX fixture 삽입까지. 결제 제출은 호출자가 한다.
+   * FX fixture 는 checkout 경로와 같은 방식이고 order_id 소유 행으로 넣는다(payment_attempt 의 owner 는 order_id 와 checkout_id 중 하나).
+   */
+  async function startCampaignOrder(catalog, campaign, buyer, n) {
+    const ticket = expect(await api('POST', `/api/campaigns/${campaign.campaignId}/tickets`,
+      { token: buyer.accessToken, headers: { 'Idempotency-Key': `${RUN}-ticket-${n}` }, body: { skuId: catalog.skuId, buyerRef: buyer.buyerRef } }), 201, 'ticket');
+    const started = await api('POST', `/api/campaigns/${campaign.campaignId}/tickets/${uuidOnly(ticket.ticketId)}/checkout`, { token: buyer.accessToken });
+    if (started.status !== 200) throw new Error(`campaign 주문 시작: HTTP ${started.status} ${started.json?.code ?? ''} ticket=${ticket.status}`);
+    const order = started.json;
+    const orderId = uuidOnly(order.orderId);
+    const totalWon = Number(order.totalPriceWon);
+    if (order.state !== 'RESERVED') throw new Error(`campaign 주문 상태가 RESERVED 가 아니다: ${order.state}`);
+    if (!Number.isInteger(totalWon) || totalWon <= 0 || totalWon > 10_000) throw new Error('소액 주문만 허용한다');
+    sql(`INSERT INTO payment_attempt (attempt_id, order_id, state, payment_phase, authorization_active, total_won,
+        provider_currency, provider_amount_minor, fx_rate_won_per_usd, fx_rate_source, fx_rate_as_of)
+      VALUES (uuidv7(), '${orderId}', 'NOT_STARTED', 'AUTHORIZATION', false, ${totalWon},
+        'USD', round(${totalWon}::numeric / ${SYNTHETIC_RATE} * 100), ${SYNTHETIC_RATE}, 'SYNTHETIC_FIXTURE', current_date);`);
+    const inserted = sql(`SELECT count(*) FROM payment_attempt WHERE order_id = '${orderId}' AND fx_rate_source = 'SYNTHETIC_FIXTURE' AND state = 'NOT_STARTED';`);
+    if (inserted !== '1') throw new Error('FX fixture attempt 생성 실패');
+    return { orderId, ticketId: ticket.ticketId, ticketStatus: ticket.status, totalWon, buyer };
   }
 
   // ---------- 실제 PayPal 승인(headless) ----------
@@ -178,7 +223,7 @@ export function createSandboxSession(cfg) {
       while (!returnUrl && Date.now() < deadline) await sleep(250);
       if (!returnUrl) throw new Error('PayPal 승인 후 return URL 로 돌아오지 않았다');
       const u = new URL(returnUrl);
-      if (u.origin !== BASE || !/^\/api\/checkouts\/[0-9a-f-]{36}\/payment\/return$/.test(u.pathname)) throw new Error('예상 밖 return URL');
+      if (u.origin !== BASE || !/^\/api\/(checkouts|orders)\/[0-9a-f-]{36}\/payment\/return$/.test(u.pathname)) throw new Error('예상 밖 return URL');
       return `${u.pathname}${u.search}`;
     } catch (error) {
       mkdirSync(`${PRIVATE}/shots`, { recursive: true });
@@ -192,6 +237,6 @@ export function createSandboxSession(cfg) {
   const closeBrowser = async () => { await browser?.close(); };
   return {
     envLocal, ACCOUNT_PASSWORD, api, expect, paypalDirect, paypalTruth, verificationToken, account,
-    setupCatalog, createCheckout, approve, closeBrowser,
+    setupCatalog, createCheckout, setupCampaign, startCampaignOrder, approve, closeBrowser,
   };
 }

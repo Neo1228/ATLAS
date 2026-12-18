@@ -2,7 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-12-17
-- 관련: [#1363](https://github.com/Neo1228/ATLAS/issues/1363), [ADR-0141](ADR-0141-module-table-ownership.md), [ADR-0168](ADR-0168-catalog-search-read-model-event-sync.md), [ADR-0190](ADR-0190-domain-ordering-freshness-and-terminology.md)
+- 관련: [#1363](https://github.com/Neo1228/ATLAS/issues/1363), [ADR-0141](ADR-0141-module-table-ownership.md), [ADR-0168](ADR-0168-catalog-search-read-model-event-sync.md), [ADR-0190](ADR-0190-domain-ordering-freshness-and-terminology.md), [ADR-0221](ADR-0221-readmodel-separate-runtime-result.md)
 - 관련 결정: [D-304](../../00-governance/decision-log.md)
 
 ## 문제
@@ -47,7 +47,7 @@
 |---|---|
 | 소유권만 분리, 독립 배포와 부하와 장애 격리 요구 0건 | 같은 JVM과 DB cluster, table 소유권 manifest로 유지 |
 | pool, CPU 경합이 다른 경계 p95에 전파되는 측정 근거 존재 | 해당 경계만 JVM 또는 pool 분리(역할 설정) |
-| 독립 migration, backup, 복구 주기 요구 | 독립 DB 후보(`inventory-location`, 검색 read model, 정산 조회 투영 3건이 현재 이 형태). `inventory-location`은 별도 JVM과 DB 정지, 시작, 수렴 실행 증거 확보([ADR-0220](ADR-0220-separate-runtime-execution-result.md)), 나머지 2건은 실행 증거 0건 |
+| 독립 migration, backup, 복구 주기 요구 | 독립 DB 후보(`inventory-location`, 검색 read model, 정산 조회 투영 3건이 현재 이 형태). 3건 모두 별도 JVM과 DB 정지, 시작, 수렴 실행 증거 확보: `inventory-location`은 [ADR-0220](ADR-0220-separate-runtime-execution-result.md), 검색 read model과 정산 조회 투영은 [ADR-0221](ADR-0221-readmodel-separate-runtime-result.md) |
 | 데이터 적고 조회 단순 | read model과 별도 브로커 추가 0건 |
 
 현재 별도 DB 3건 외 추가 분리 0건, 새 분리는 측정 근거 없이 결정하지 않음
@@ -55,4 +55,4 @@
 ## 한계
 
 - tombstone 정리의 단계 사이 경쟁은 통합 시험에서 재현 0건, 삭제 시점 조건 재확인에 의존
-- 별도 JVM과 DB 기동, 중지, rollback 시험은 기존 역할 설정 시험 범위, 본 PR에서 신규 실행 0건(`inventory-location`의 정지와 시작 실행은 [ADR-0220](ADR-0220-separate-runtime-execution-result.md)에서 추가)
+- 별도 JVM과 DB 기동, 중지, rollback 시험은 기존 역할 설정 시험 범위, 본 PR에서 신규 실행 0건(`inventory-location`의 정지와 시작 실행은 [ADR-0220](ADR-0220-separate-runtime-execution-result.md), 검색 read model과 정산 조회 투영은 [ADR-0221](ADR-0221-readmodel-separate-runtime-result.md)에서 추가)

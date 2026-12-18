@@ -5,7 +5,7 @@
 // order-inventory-reservation·split-allocation 을 켠 호스트 ATLAS 가 떠 있어야 한다.
 // - stub, MockWebServer, fake provider 는 없다. PayPal 은 실제 Sandbox 이고 구매자 승인은 headless Chromium 이 한다.
 // - 자격 증명·토큰·승인 URL·PayPal 식별자는 출력하거나 결과 파일에 남기지 않는다.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { createSandboxSession, sleep } from '../paypal-real-fault/sandbox-session.mjs';
 
@@ -240,4 +240,62 @@ export async function placePaidSplitOrder(session, { sku = undefined, mark, stop
 
   return { catalog, buyer, sellerId, skuId, sellerToken, initial, afterReserve, afterCapture, checkoutId, orderId, orderItemId,
     providerOrderId, providerCaptureId, capturedMinor, ledgerAfterCapture };
+}
+
+// ---------- 공용 시나리오 도구(flow-location-stop-release.mjs, flow-location-partition.mjs) ----------
+/** 앱 DB transaction 나이를 0.5초 간격으로 표집한다. 원격 호출이 앱 transaction 을 붙잡으면 최댓값이 커진다. */
+export function startTxSampler(longTxMs = Number(process.env.LONG_TX_MS || 1500)) {
+  const txSamples = { count: 0, maxAgeMs: 0, overThreshold: 0 };
+  const sampler = spawn('docker', ['exec', '-i', APP_PG, 'psql', '-q', '-U', 'atlas', '-d', 'atlas', '-At', '-F', '|'], { stdio: ['pipe', 'pipe', 'ignore'] });
+  sampler.stdout.setEncoding('utf8');
+  let buffer = '';
+  sampler.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!/^\d+(\.\d+)?$/.test(line.trim())) continue;
+      const ms = Math.round(Number(line) * 1000);
+      txSamples.count += 1;
+      txSamples.maxAgeMs = Math.max(txSamples.maxAgeMs, ms);
+      if (ms >= longTxMs) txSamples.overThreshold += 1;
+    }
+  });
+  sampler.stdin.write(`SELECT coalesce(max(extract(epoch FROM now() - xact_start)), 0)::numeric(10,3)
+  FROM pg_stat_activity WHERE datname = 'atlas' AND backend_type = 'client backend' AND pid <> pg_backend_pid()
+  AND xact_start IS NOT NULL AND application_name <> 'psql';
+\\watch 0.5
+`);
+  return { txSamples, longTxMs, stop: () => sampler.kill('SIGTERM') };
+}
+
+/** checkout_payment_process 행. 행이 없으면 null. */
+export const processRow = (checkoutId) => {
+  const row = sql(`SELECT outcome, status, required_steps, completed_steps, attempts, coalesce(last_error_code, '') FROM checkout_payment_process WHERE checkout_id = '${uuid(checkoutId)}'`);
+  if (!row) return null;
+  const [outcome, status, required, completed, attempts, lastError] = row.split('\t');
+  return { outcome, status, required: num(required), completed: num(completed), attempts: num(attempts), lastError };
+};
+export const checkoutState = (checkoutId) => sql(`SELECT state FROM buyer_checkout WHERE checkout_id = '${uuid(checkoutId)}'`);
+export const orderState = (orderId) => sql(`SELECT state FROM purchase_order WHERE order_id = '${uuid(orderId)}'`);
+// 같은 스택의 앞 시나리오가 남긴 CLAIMED 행과 섞이지 않도록 이 주문의 reservation 만 본다.
+export const locationReservations = (key, orderId) => locSql(key, `SELECT status, count(*) FROM inventory_reservation WHERE order_id = '${uuid(orderId)}' GROUP BY 1 ORDER BY 1`).replaceAll('\t', ':').replaceAll('\n', ',');
+export const locationReservationCount = (key, orderId) => num(locSql(key, `SELECT count(*) FROM inventory_reservation WHERE order_id = '${uuid(orderId)}'`));
+
+/** seller·SKU·location 재고 시딩 → 분할 checkout(RESERVED). 결제는 시작하지 않는다. tag 는 계정 이메일 접두사다. */
+export async function seedSplitCheckout(session, tag, index) {
+  const { account, setupCatalog, createCheckout } = session;
+  const catalog = await setupCatalog(`${RUN}-${tag}-seller-${index}@example.test`, `${RUN}-${tag}-sku-${index}`);
+  const { sellerId, skuId } = catalog;
+  sql(`INSERT INTO inventory_location(location_id, seller_id, location_code, name, priority, active) VALUES
+    ('${uuid(LOC.A.id)}', '${uuid(sellerId)}', 'E2E-A', 'A', 0, TRUE), ('${uuid(LOC.B.id)}', '${uuid(sellerId)}', 'E2E-B', 'B', 1, TRUE)
+    ON CONFLICT (location_id) DO UPDATE SET seller_id = EXCLUDED.seller_id`);
+  await location('PUT', 'A', `/stock/${sellerId}/${encodeURIComponent(skuId)}`, { sellerId, initialCapacity: STOCK_A });
+  await location('PUT', 'B', `/stock/${sellerId}/${encodeURIComponent(skuId)}`, { sellerId, initialCapacity: STOCK_B });
+  const buyer = await account('buyer', 100 + index, `${RUN}-${tag}-buyer-${index}@example.test`);
+  const item = await createCheckout(catalog, buyer, 100 + index, BUY_QTY);
+  const checkoutId = item.checkoutId;
+  const reserved = await waitFor('reserved', () => sql(`SELECT state FROM buyer_checkout WHERE checkout_id = '${checkoutId}'`), (s) => s === 'RESERVED', 40_000);
+  const orderId = sql(`SELECT order_id FROM purchase_order WHERE checkout_id = '${checkoutId}'`).split('\n').filter(Boolean)[0];
+  return { catalog, sellerId, skuId, buyer, checkoutId, orderId, reserved };
 }

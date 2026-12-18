@@ -1,0 +1,14 @@
+# 정산 조회 투영 PostgreSQL의 행 수.
+atlas_rms_projection:
+  query: |
+    SELECT kind, n::double precision AS n FROM (
+      SELECT 'projection_entry' AS kind, count(*) AS n FROM settlement_projection_entry
+      UNION ALL SELECT 'projection_drift', count(*) FROM settlement_projection_drift
+    ) t
+  metrics:
+    - kind:
+        usage: "LABEL"
+        description: "projection row kind"
+    - n:
+        usage: "GAUGE"
+        description: "projection row count"

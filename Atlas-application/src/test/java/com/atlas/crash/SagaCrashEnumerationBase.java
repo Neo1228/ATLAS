@@ -58,7 +58,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -91,6 +93,11 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
         properties.add("spring.datasource.username", postgres::getUsername);
         properties.add("spring.datasource.password", postgres::getPassword);
         paypalTestProperties(properties);
+        // 이 하네스는 복구 worker를 시험 스레드에서 동기 호출하고 CrashSwitch도 그 스레드의 경계만 센다. process manager
+        // scheduler(checkout, order, refund, 환불 준비)가 1초 주기로 같은 행을 다른 스레드에서 재개하면 그 스레드의 provider
+        // 호출과 commit은 집계에도 수렴 판정에도 보이지 않는다. 되감기로 행이 due가 된 순간 그 스레드가 먼저 잡고 void를 보내는
+        // 중에 시험 스레드의 라운드가 "변화 없음"으로 끝나 I1, I7, I8 위반이 된다(EXP-236). @Scheduled worker 전체를 끈다.
+        properties.add("atlas.scheduling.enabled", () -> "false");
         properties.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
         properties.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
         properties.add("atlas.payment.paypal.webhook-retry.worker.enabled", () -> "false");
@@ -110,6 +117,7 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     }
 
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ApplicationContext context;
     @Autowired private CrashSwitch crash;
     @Autowired private SellerService sellers;
     @Autowired private ProductService products;
@@ -236,6 +244,16 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
 
         assertThat(providerCalls()).isEqualTo(before);
         assertThat(backgroundReconciliation.getIfAvailable()).isNull();
+    }
+
+    /**
+     * 복구 worker는 시험 스레드만 돌려야 한다. {@code @Scheduled} 처리기가 컨텍스트에 있으면 process manager 같은 worker가
+     * 다른 스레드에서 되감긴 행을 먼저 잡아, 시험 스레드는 일이 없는 라운드를 수렴으로 읽는다(EXP-236: CI 50210586910의
+     * {@code CANCEL_AFTER_APPROVAL_LOCAL 25/BEFORE}). 이 처리기가 없으면 scheduler 스레드도 없다.
+     */
+    @Test
+    void noBackgroundSchedulerCanRaceTheWorkersDrivenByTheTest() {
+        assertThat(context.getBeanNamesForType(ScheduledAnnotationBeanPostProcessor.class)).isEmpty();
     }
 
     @TestFactory

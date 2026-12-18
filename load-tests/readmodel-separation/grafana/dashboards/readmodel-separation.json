@@ -1,0 +1,471 @@
+{
+ "uid": "readmodel-separation",
+ "title": "검색 read model과 정산 투영의 별도 runtime 정지와 시작",
+ "schemaVersion": 41,
+ "version": 1,
+ "time": {
+  "from": "now-30m",
+  "to": "now"
+ },
+ "timezone": "Asia/Seoul",
+ "refresh": "",
+ "templating": {
+  "list": []
+ },
+ "annotations": {
+  "list": []
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "상품 행 수: 원본 DB 대 검색 read model DB (DB 직접 집계)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "rms-prom"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "2s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "atlas_rms_source_n{kind=\"product\"}",
+     "legendFormat": "원본 product",
+     "interval": "2s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "atlas_rms_search_n{kind=\"product_search\"}",
+     "legendFormat": "read model product_search",
+     "interval": "2s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "lineInterpolation": "stepAfter"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "last",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "정산 원장 항목 수: 원본 DB 대 투영 DB (DB 직접 집계)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "rms-prom"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "2s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "atlas_rms_source_n{kind=\"ledger_entry\"}",
+     "legendFormat": "원본 settlement_entry",
+     "interval": "2s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "atlas_rms_projection_n{kind=\"projection_entry\"}",
+     "legendFormat": "투영 settlement_projection_entry",
+     "interval": "2s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "lineInterpolation": "stepAfter"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "last",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "검색 read model: JVM 가동(up)과 전용 DB 가동(pg_up)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "rms-prom"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "2s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "up{job=\"catalog-search-jvm\"}",
+     "legendFormat": "read model JVM",
+     "interval": "2s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "pg_up{job=\"search-pg\"}",
+     "legendFormat": "read model 전용 DB",
+     "interval": "2s"
+    },
+    {
+     "refId": "C",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "up{job=\"atlas-app\"}",
+     "legendFormat": "원본 앱 JVM",
+     "interval": "2s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "lineInterpolation": "stepAfter"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "last",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "read model 색인 지연 최댓값과 평균(JVM 지표, 초)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "rms-prom"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "2s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "catalog_search_index_lag_seconds_max",
+     "legendFormat": "최댓값",
+     "interval": "2s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "rate(catalog_search_index_lag_seconds_sum[10s]) / rate(catalog_search_index_lag_seconds_count[10s])",
+     "legendFormat": "10초 평균",
+     "interval": "2s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "lineInterpolation": "linear"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "last",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 5,
+   "type": "timeseries",
+   "title": "원본 앱 상품 쓰기 요청(초당, 상태 코드별)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "rms-prom"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "2s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "sum by (status) (rate(http_server_requests_seconds_count{job=\"atlas-app\",uri=~\".*/products\"}[10s]))",
+     "legendFormat": "HTTP {{status}}",
+     "interval": "2s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "lineInterpolation": "linear"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "last",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 6,
+   "type": "timeseries",
+   "title": "원본 앱의 결제 완료 checkout 수와 미발행 상품 변경 outbox",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "rms-prom"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "2s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "atlas_rms_source_n{kind=\"paid_checkout\"}",
+     "legendFormat": "PAID checkout",
+     "interval": "2s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "atlas_rms_source_n{kind=\"product_change_unpublished\"}",
+     "legendFormat": "미발행 product_change_event",
+     "interval": "2s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "lineInterpolation": "stepAfter"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "last",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 7,
+   "type": "timeseries",
+   "title": "정산 조회 투영: JVM 가동(up)과 전용 DB 가동(pg_up)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "rms-prom"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 12,
+    "h": 8
+   },
+   "interval": "2s",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "up{job=\"settlement-projection-jvm\"}",
+     "legendFormat": "투영 JVM",
+     "interval": "2s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "pg_up{job=\"projection-pg\"}",
+     "legendFormat": "투영 전용 DB",
+     "interval": "2s"
+    },
+    {
+     "refId": "C",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "rms-prom"
+     },
+     "expr": "up{job=\"atlas-app\"}",
+     "legendFormat": "원본 앱 JVM",
+     "interval": "2s"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "showPoints": "never",
+      "lineInterpolation": "stepAfter"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "last",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  }
+ ]
+}

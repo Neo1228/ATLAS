@@ -206,17 +206,20 @@
 | [EXP-231-process-manager-cutover-load.md](EXP-231-process-manager-cutover-load.md) | W1 checkout 100 세션/s(300 요청/s), W2 결제 제출 50 세션/s(200 요청/s) | 24 VU, arm당 3회 | 각 workload 60초, warm-up 20초와 15초 제외 | run마다 새 PostgreSQL, 판매자 1명, SKU 2개, 구매자 24명 합성 | S0/P0 | yes | provider 호출 0건, 결과 반영 단계는 부하 경로 밖, 단일 호스트 3회 반복 |
 | [EXP-232-separate-runtime-verification.md](EXP-232-separate-runtime-verification.md) | - | - | 126s(정지 시나리오), 결제 시나리오 70~80s | seller 시나리오당 1~2; location 2 (A=2, B=3); 구매 수량 4 | S0/P0 | yes | run 1회, 시작 load1 기록 0건, 네트워크 단절과 앱 JVM 정지 제외, 만료는 시각 픽스처 |
 | [EXP-233-real-paypal-load-and-fault.md](EXP-233-real-paypal-load-and-fault.md) | - | 3 worker(순차), 구매자 계정 worker당 1 | 부하 193.5s, 환불 11.5s, 장애 run당 약 2~3분 | 주문 40건과 환불 13건(부하); 주문 6건과 환불 4건(장애); SKU 1개, 단가 1,000원 | S0/P0 | yes | 단일 호스트, run 1~3회, 실제 Sandbox 승인 시간이 지배, 장애 run 2건은 호스트 load1 오염, order_payment_process와 Kafka 경로 제외 |
+| [EXP-234-kafka-order-path-saturation.md](EXP-234-kafka-order-path-saturation.md) | - | worker 2~3(Kafka, 주문 단위 결제), 포화 3~24 단계 | Kafka run당 약 2분, 주문 단위 결제 약 30초, 포화 단계당 20s | 주문 20건과 환불 10건(Kafka); campaign 주문 6건과 환불 2건; 이전 release 주문 4건과 환불 2건; SKU 1개, 단가 1,000원 | S0/P0 | yes | 단일 호스트, run 1~4회, 실제 Sandbox 승인 시간이 지배, 포화 6-worker 2단계는 호스트 load1 오염, 단일 broker와 pause 1종 |
+| [EXP-235-readmodel-separation-and-network-partition.md](EXP-235-readmodel-separation-and-network-partition.md) | - | - | 구간당 정지 전 10s, 정지 약 70s, 정지 후 15s; 단절 20s | 상품 약 1,050; 원장 항목 8,508; 판매자 24; location 2 (A=2, B=3) | S0/P0 | yes | 단일 호스트, run 1회, 단일 broker, 합성 분개는 SQL 픽스처, app PostgreSQL 단절 제외, 시간 값은 host load 오염 구간 포함 |
+| [EXP-236-saga-crash-flake.md](EXP-236-saga-crash-flake.md) | N/A(요청률 개념 0건, 상태 공간 열거) | 시험 스레드 1개(재현 조건에서 scheduler 스레드 4개 경합) | class 전체 1회 약 50~75초, 필터 run 약 11초 | seller 1; SKU 1; 지점마다 새 fixture; CANCEL_AFTER_APPROVAL_LOCAL 68 지점 | S0/P0 | yes | 단일 호스트, 자연 조건 재현 0회, 기전은 증폭 조건에서만 재현, CPU 압박 조건 실행 0건 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 198 |
-| rate 미기록 | 99 |
-| VU/thread 미기록 | 78 |
+| 실험 파일 | 201 |
+| rate 미기록 | 101 |
+| VU/thread 미기록 | 79 |
 | 가정/공식 절 미기재 | 0 |
 | rate는 있으나 VU 미기재 | 0 |
-| rate와 VU 모두 미기재 | 78 |
+| rate와 VU 모두 미기재 | 79 |
 
 ### rate는 있으나 VU가 없는 문서
 
