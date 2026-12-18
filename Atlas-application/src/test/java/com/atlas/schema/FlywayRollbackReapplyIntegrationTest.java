@@ -36,6 +36,7 @@ class FlywayRollbackReapplyIntegrationTest {
     private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000042");
     private static final UUID ORDER_ID = UUID.fromString("00000000-0000-0000-0000-000000000043");
     private static final UUID CHECKOUT_ID = UUID.fromString("00000000-0000-0000-0000-000000000044");
+    private static final UUID VOLUME_SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000045");
 
 
     @Test
@@ -80,6 +81,56 @@ class FlywayRollbackReapplyIntegrationTest {
                 "SELECT recorded_at FROM settlement_seller_allocation WHERE journal_id = ?", Timestamp.class, JOURNAL_ID))
                 .isEqualTo(jdbc.queryForObject(
                         "SELECT recorded_at FROM settlement_journal WHERE journal_id = ?", Timestamp.class, JOURNAL_ID));
+    }
+
+    @Test
+    void rollbackReapplyKeepsManyLedgerRows() throws Exception {
+        DataSource dataSource = new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        Flyway flyway = Flyway.configure()
+                .dataSource(dataSource)
+                .locations("classpath:db/migration")
+                .outOfOrder(applicationOutOfOrder())
+                .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+                .load();
+        flyway.migrate();
+        long entriesBefore = jdbc.queryForObject("SELECT count(*) FROM settlement_entry", Long.class);
+        jdbc.update("INSERT INTO seller (seller_id) VALUES (?) ON CONFLICT DO NOTHING", VOLUME_SELLER_ID);
+        jdbc.execute("ALTER TABLE settlement_journal DISABLE TRIGGER USER");
+        jdbc.execute("ALTER TABLE settlement_entry DISABLE TRIGGER USER");
+        jdbc.update("""
+                INSERT INTO settlement_journal (journal_id, source_order_id, source_attempt_id, seller_id, currency,
+                    gross_amount_won, recorded_at)
+                SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), ?, 'KRW', 1000, now()
+                FROM generate_series(1, 50000)
+                """, VOLUME_SELLER_ID);
+        jdbc.update("""
+                INSERT INTO settlement_entry (journal_id, account_code, entry_side, amount_won, recorded_at, seller_id)
+                SELECT journal_id, 'PSP_CLEARING', 'DEBIT', 1000, recorded_at, seller_id
+                FROM settlement_journal WHERE seller_id = ?
+                UNION ALL
+                SELECT journal_id, 'SELLER_PAYABLE', 'CREDIT', 1000, recorded_at, seller_id
+                FROM settlement_journal WHERE seller_id = ?
+                """, VOLUME_SELLER_ID, VOLUME_SELLER_ID);
+        jdbc.execute("ALTER TABLE settlement_journal ENABLE TRIGGER USER");
+        jdbc.execute("ALTER TABLE settlement_entry ENABLE TRIGGER USER");
+        long entriesAfterSeed = jdbc.queryForObject("SELECT count(*) FROM settlement_entry", Long.class);
+        assertThat(entriesAfterSeed).isEqualTo(entriesBefore + 100_000L);
+
+        for (String version : List.of("7", "10", "11", "39", "40", "41")) {
+            try (Connection connection = dataSource.getConnection()) {
+                ScriptUtils.executeSqlScript(connection, new FileSystemResource(rollbackScript(version)));
+            }
+        }
+        flyway.migrate();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_entry", Long.class)).isEqualTo(entriesAfterSeed);
+        assertThat(jdbc.queryForObject("SELECT to_regclass('settlement_entry_event') IS NOT NULL", Boolean.class))
+                .isTrue();
+        assertThat(jdbc.queryForList(
+                "SELECT version FROM flyway_schema_history WHERE success AND version IN ('7','10','11','39','40','41')",
+                String.class)).hasSize(6);
     }
 
     private static void seedLedgerRows(JdbcTemplate jdbc) {
