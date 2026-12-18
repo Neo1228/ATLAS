@@ -1,6 +1,6 @@
 # EDA 전환 배포 경계와 데이터 소유권 기준선
 
-- 상태: 설계 계약(P0 기준, production 동작 변경 0건)
+- 상태: 설계 계약(P0 기준), 실행 결과는 [ADR-0219](adr/ADR-0219-cross-module-transaction-split.md), [ADR-0220](adr/ADR-0220-separate-runtime-execution-result.md), [ADR-0221](adr/ADR-0221-readmodel-separate-runtime-result.md) 참고
 - 날짜: 2026-12-17
 - 관련: [#1359](https://github.com/Neo1228/ATLAS/issues/1359), [#1360](https://github.com/Neo1228/ATLAS/issues/1360), [ADR-0206](adr/ADR-0206-eda-transition-program-and-boundaries.md), [ADR-0163](adr/ADR-0163-service-split-scoring-and-saga-pattern.md), [ADR-0179](adr/ADR-0179-eda-transition-preconditions-and-evidence.md)
 - 정본 연결: [EDA 이벤트 계약 목록](eda-event-contracts.md), [도메인별 처리 순서와 조회 최신성](domain-ordering-and-freshness.md), `config/module-table-ownership.txt`, `scripts/coupling-audit.py`

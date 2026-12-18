@@ -15,6 +15,7 @@
 //   crash    위와 같은 순서에서 pause 대신 앱 JVM 을 kill -9 하고 같은 환경으로 재기동
 //   redeploy ROLLBACK_JAR(이전 release jar)가 필요하다. 현재 jar 로 주문 1건을 PAID 까지 만든 뒤 앱을 정상 종료하고 같은 DB 에 이전 jar 를 띄워
 //            기동 여부(Flyway 가 앞선 migration 을 받아들이는지)와, 떴다면 그 주문의 환불과 새 주문 1건이 수렴하는지 관찰한다
+//            REDEPLOY_KILL_AT_MS>0 이면 이전 jar 를 띄운 뒤 그 ms 뒤에 기동 중 JVM 을 kill -9 하고 같은 jar 를 다시 띄운다(재배포 도중 재시작)
 //   kafka    run-local.sh KAFKA=1 필요(EXP-234). KAFKA_ORDERS 건 주문 뒤 KAFKA_REFUNDS 건 환불을 환불 command outbox, 환불 결과 event outbox 와 Kafka 로 돌린다.
 //            환불 절반은 장애 없이, 나머지 절반은 provider 호출 claim 이 잡힌 순간 broker 를 KAFKA_PAUSE_SECONDS 동안 docker pause 한다
 //   orderpay campaign ticket 주문(order_payment_process 를 쓰는 주문 단위 결제 경로)을 ORDERPAY_ORDERS 건 결제하고 ORDERPAY_REFUNDS 건 환불한다
@@ -55,6 +56,7 @@ const SAT_WORKERS = (process.env.SAT_WORKERS || '3,6,12,24').split(',').map((v) 
 const SAT_DURATION_S = Number(process.env.SAT_DURATION_S || 20);
 const SAT_FRESH_APP = process.env.SAT_FRESH_APP === '1';
 const SAT_STOP_ERROR_RATE = Number(process.env.SAT_STOP_ERROR_RATE || 0.01);
+const REDEPLOY_KILL_AT_MS = Number(process.env.REDEPLOY_KILL_AT_MS || 0);
 const FLAG_OFF = process.env.FLAG_OFF === '1';
 const RUN = `rload-${Date.now().toString(36)}`;
 for (const [name, value] of Object.entries({ BASE_URL: BASE, MAIL_API_URL: MAIL, PRIVATE_DIR: PRIVATE, PG_CONTAINER, RESULTS_DIR })) {
@@ -728,15 +730,33 @@ async function phaseRedeploy() {
   restarts += 1;
   const downAtMs = Date.now();
   spawnApp({ ATLAS_APP_JAR: rollbackJar }, 'application-redeploy.log');
+  let redeployKill = null;
+  if (REDEPLOY_KILL_AT_MS > 0) {
+    // 이전 jar 기동 구간(포트 listen 전 또는 기동 중)에 JVM 을 kill -9 하고 같은 jar 를 다시 띄운다.
+    await sleep(REDEPLOY_KILL_AT_MS);
+    const healthyBefore = await fetch(`${BASE}/actuator/health`, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok).catch(() => false);
+    let listener = null;
+    try { listener = listenerPid(); } catch { /* 아직 listen 전 */ }
+    const target = listener ?? appPid;
+    const aliveBefore = alive(target);
+    process.kill(target, 'SIGKILL');
+    const killedAtMs = Date.now();
+    for (let i = 0; i < 40 && alive(target); i += 1) await sleep(250);
+    redeployKill = { atMs: killedAtMs - downAtMs, healthyBefore, listeningBefore: Boolean(listener), pidSource: listener ? 'listener' : 'spawn', aliveBefore, stoppedMs: Date.now() - killedAtMs };
+    observe('R2', '이전 jar 기동 중 kill -9(재배포 시작 뒤 ms, listen/healthy 여부, 종료 소요 ms)', redeployKill);
+    restarts += 1;
+    spawnApp({ ATLAS_APP_JAR: rollbackJar }, 'application-redeploy.log');
+  }
   const up = await healthy(150_000);
   observe('R2', '이전 release jar 가 같은 DB 에서 150초 안에 healthy', up);
   observe('R2', '이전 jar 기동 소요 ms', Date.now() - downAtMs);
   const digest = startupDigest('application-redeploy.log', 12);
   if (up) observe('R2', '이전 jar 기동 뒤 flyway_schema_history 최대 version/적용 건수', schemaVersion());
   observe('R2', '이전 jar 기동 로그(Flyway, 오류 줄만)', digest);
-  const result = { phase: 'redeploy', params: { }, startedHealthy: up, startupDigest: digest, orderOnCurrentJar: { converged: recA.converged } };
+  const result = { phase: 'redeploy', params: { REDEPLOY_KILL_AT_MS }, startedHealthy: up, startupDigest: digest, redeployKill, orderOnCurrentJar: { converged: recA.converged } };
+  let recB = null;
   if (up) {
-    const recB = { n: 2, wave: 'previous-jar' };
+    recB = { n: 2, wave: 'previous-jar' };
     // 이전 jar 에서 현재 jar 가 만든 주문의 환불
     await requestRefund(recA, catalog, `${RUN}-refund-1`);
     await convergeRefund(recA);
@@ -747,7 +767,8 @@ async function phaseRedeploy() {
     result.orderOnPreviousJar = summarizeOrders([recB]);
     result.audit = await audit('R5', [recA, recB], { expectedRefunds: 1 });
   }
-  writeFileSync(`${RESULTS_DIR}/redeploy-orders.json`, JSON.stringify([recA].map(publicRec), null, 1), { mode: 0o600 });
+  capture('redeploy-kill', startedAtMs - 15_000, Date.now() + 3000);
+  writeFileSync(`${RESULTS_DIR}/redeploy-orders.json`, JSON.stringify([recA, recB].filter((r) => r && r.checkoutId).map(publicRec), null, 1), { mode: 0o600 });
   return result;
 }
 

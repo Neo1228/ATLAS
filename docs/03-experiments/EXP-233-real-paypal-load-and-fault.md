@@ -181,7 +181,7 @@
 - 장애 지점은 provider 호출 claim 직후 1곳씩, 다른 crash 지점(claim 이전, 결과 저장 직전 등)은 [EXP-186](EXP-186-saga-crash-point-enumeration.md)과 통합 시험 소관
 - 주문 단위 결제 경로(`order_payment_process`)는 checkout 경로가 지나지 않아 행 0건, 이 경로의 실제 Sandbox 시험은 실행 0건
 - 환불 결과 event outbox(`payment_refund_result_outbox`)와 환불 command outbox는 Kafka를 요구하는 P2 flag라 기본값에서 꺼진 채로 행 0건만 관찰, Kafka를 켠 경로의 수렴은 실행 0건
-- rollback: flag를 false로 둔 `b2525611` legacy 경로, 재배포 도중 kill, `b2525611` 이전 release로의 되돌림은 실행 0건
+- rollback: flag를 false로 둔 `b2525611` legacy 경로, 재배포 도중 kill, `b2525611` 이전 release로의 되돌림은 [EXP-239](EXP-239-redeploy-kill-and-readmodel-rollback.md) `redeploy-kill1` 관찰
 - FX는 합성 스냅샷, Sandbox 구매자 계정 1개를 모든 승인에 사용
 - 하네스 결함과 재실행 이력
   - 최초 부하 run(`load1`)은 전액 환불된 capture의 상태가 `REFUNDED`로 바뀌는 점을 놓쳐 감사 집계가 capture 0으로 표시, 코드 수정 뒤 `load2`로 재실행(`load1`의 40건 수렴과 환불 13건 수렴 결과는 같았고 호스트 load1은 시작 7.13)

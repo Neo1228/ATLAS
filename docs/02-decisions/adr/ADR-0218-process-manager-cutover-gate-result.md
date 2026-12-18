@@ -25,5 +25,5 @@
 
 ## 한계
 
-- rollback은 flag가 아니라 이전 release 배포, 삭제 전 rollback 실행 시험 0건
+- rollback은 flag가 아니라 이전 release 배포, 삭제 전 rollback 실행 시험 0건, 삭제 뒤 이전 release 재배포 관찰은 [EXP-233](../03-experiments/EXP-233-real-paypal-load-and-fault.md) `redeploy2`와 [EXP-239](../03-experiments/EXP-239-redeploy-kill-and-readmodel-rollback.md) `redeploy-kill1`
 - 부하와 GUI 증거 미수행

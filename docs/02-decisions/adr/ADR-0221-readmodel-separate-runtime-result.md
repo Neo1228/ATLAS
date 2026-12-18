@@ -55,7 +55,7 @@
    - 정지 동안 변경 이벤트와 원장 항목 이벤트는 Kafka에 보관되고 같은 consumer group으로 시작하면 자동 수렴
    - 중복과 순서 역전은 version-gated upsert(검색)와 `ledger_entry_id` 고유 키(정산)가 흡수
 3. rollback과 in-process 복귀 절차
-   - 검색 read model: 호출 측을 `GET /api/read-model/products/search`에서 원본 `GET /api/products/search`로 되돌리고 read model JVM과 DB를 정지(원본 경로는 정지 동안 200 관측), 필요 시 `atlas.catalog.change-event-relay.enabled=false`와 read model flag를 끄고 재시작(실행 0건)
+   - 검색 read model: 호출 측을 `GET /api/read-model/products/search`에서 원본 `GET /api/products/search`로 되돌리고 read model JVM과 DB를 정지(원본 경로는 정지 동안 200 관측), 필요 시 `atlas.catalog.change-event-relay.enabled=false`와 read model flag를 끄고 재시작(검색 read model은 [EXP-239](../03-experiments/EXP-239-redeploy-kill-and-readmodel-rollback.md) `readmodel-rollback1` 관찰, 정산은 실행 0건)
    - 정산 조회 투영: 트리거 `DISABLE`(실행함) 뒤 relay 끔과 투영 JVM과 DB 정지, 원장(`settlement_entry`)이 정본이라 투영은 언제든 재생성(`scripts/db/rollback/V41__undo_settlement_entry_event_outbox.sql` 실행 0건)
    - 복귀 전 조건: 호출 측이 원본 경로로 이미 전환되어 있을 것
    - 데이터 복구: read model DB 유실은 재색인 트리거로(실행함), 정산 투영 DB 유실은 원장 `COPY` 재생성(실행 0건)

@@ -6,7 +6,7 @@
 #       checkout 은 실제 PayPal Sandbox 로 PAID 까지 가고 구매자 승인은 headless Chromium 이 수행한다.
 # 필수: REAL_SANDBOX_OPT_IN=YES, git 제외 .env.local(Sandbox 자격 증명), Docker(infra 만), JDK 25, node.
 # 선택:
-#   PHASES="catalog,settlement"  실행할 단계(flow-readmodel.mjs 머리말 참고, 기본 둘 다)
+#   PHASES="catalog,settlement,rollback"  실행할 단계(flow-readmodel.mjs 머리말 참고, 기본 catalog,settlement)
 #   EVIDENCE=1   Prometheus, postgres-exporter 3개, Grafana, image renderer 를 같은 project 에 띄우고 패널 PNG 를 $RESULTS_DIR/evidence 에 쓴다
 #   SKIP_BUILD=1 이미 빌드한 jar 사용, ATLAS_APP_JAR=<jar>
 #   PRE_PRODUCTS, STREAM_RATE, DOWN_S, SETTLE_RATE  단계 매개변수(flow-readmodel.mjs 가 읽는다)
