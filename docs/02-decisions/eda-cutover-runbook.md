@@ -51,8 +51,14 @@
 | broker pause와 consumer 중지, 재시작 | `ProductChangeEventConsumerFaultIntegrationTest` | 통합 시험 통과, 복구 뒤 유실과 중복 반영 0건 |
 | worker crash와 lease 만료 | `ProductInventoryPoolOutboxCrashIntegrationTest` | 통합 시험 통과, 후속 worker 인수와 중복 완료 0건 |
 | DB pause, consumer rebalance | `ProductChangeEventConsumerDbFaultIntegrationTest` | 통합 시험 통과, 복구 뒤 수렴과 중복 행 0건 |
-| 실제 stack의 DB 장애와 GUI 증거 | 미실행 | Grafana와 프로파일러 캡처 필요 |
-| rollback 중 재시작 | 미실행 | 실제 stack 실행 필요 |
+| 실제 PayPal Sandbox 부하(주문 40건, 환불 13건)와 GUI, JFR | [EXP-233](../03-experiments/EXP-233-real-paypal-load-and-fault.md) `load2` | 관찰, Sandbox capture와 환불 중복 0, process와 outbox 정체 행 0, Grafana 7종과 flamegraph 캡처 |
+| 실제 stack DB pause 15초 중 capture와 환불 | EXP-233 `dbpause2`~`dbpause4` | 관찰, 세 run 모두 중복 0과 수렴, 요청은 pause 중 503, unpause 뒤 34~59초에 수렴, 시간 값은 호스트 오염 run이라 맥락용 |
+| 실제 stack 앱 JVM kill -9 중 capture와 환불 | EXP-233 `crash1` | 관찰, 중복 0과 수렴, 재기동 healthy 뒤 45~66초에 수렴 |
+| 이전 release(`b2525611`) 재배포 | EXP-233 `old-fresh`, `redeploy2` | 관찰, 새 DB와 cutover 뒤 DB 모두 기동, 주문과 환불 수렴, Flyway는 앞선 version 87을 경고만 남기고 수용 |
+| 실제 stack에서 flag false legacy 경로(`b2525611`) | 실행 0건 | 이전 release 기본값(process manager 경로)만 관찰, flag false 경로는 별도 실행 필요 |
+| 환불 결과 event outbox와 환불 command outbox(Kafka) | 실행 0건 | 기본값에서 꺼진 채 행 0건만 관찰, Kafka를 켠 실제 stack 실행 필요 |
+| 주문 단위 결제 경로의 `order_payment_process` | 실행 0건 | checkout 경로는 행 0건, 주문 단위 결제 경로의 실제 Sandbox 시험 필요 |
+| rollback 또는 재배포 도중 재시작 | 실행 0건 | 실제 stack 실행 필요 |
 
 ## cutover gate 실행 결과
 
@@ -74,4 +80,5 @@
 ## 증거 상태
 
 - 이 문서의 범위는 절차 정본, 경계별 cutover 실행 완료 주장 0건
-- 미실행 항목(부하 비교, GUI 캡처, old path 삭제) 잔존 기간 #1364 완료 처리 금지
+- 실제 PayPal Sandbox 부하와 장애 관찰: [EXP-233](../03-experiments/EXP-233-real-paypal-load-and-fault.md), 위 장애 matrix 표의 관찰 행이 범위 전부
+- 실행 0건 항목(flag false 경로, Kafka 경로, 주문 단위 결제 경로, 재배포 도중 재시작) 잔존 기간 #1364 완료 처리 금지

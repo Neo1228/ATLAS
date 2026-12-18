@@ -205,13 +205,14 @@
 | [EXP-230-eda-p1-shadow-reconciliation.md](EXP-230-eda-p1-shadow-reconciliation.md) | 알림 100건/s + 감사 100건/s, duplicate 3,000건 replay | 앱 JVM 2대, consumer JVM 3대+rebalance 1대, consumer thread 1 | dup 10초, reverse 10초, stop-resume 20초, rebalance 40초, broker 40초(중지 20초), poison 30초 | 계정 50,000개, 알림, 감사 각 1,000~4,000건 | S0/P0 | yes | P1 shadow, 장애 검증, steady 최대 처리량, 운영 SLO 측정 아님 |
 | [EXP-231-process-manager-cutover-load.md](EXP-231-process-manager-cutover-load.md) | W1 checkout 100 세션/s(300 요청/s), W2 결제 제출 50 세션/s(200 요청/s) | 24 VU, arm당 3회 | 각 workload 60초, warm-up 20초와 15초 제외 | run마다 새 PostgreSQL, 판매자 1명, SKU 2개, 구매자 24명 합성 | S0/P0 | yes | provider 호출 0건, 결과 반영 단계는 부하 경로 밖, 단일 호스트 3회 반복 |
 | [EXP-232-separate-runtime-verification.md](EXP-232-separate-runtime-verification.md) | - | - | 126s(정지 시나리오), 결제 시나리오 70~80s | seller 시나리오당 1~2; location 2 (A=2, B=3); 구매 수량 4 | S0/P0 | yes | run 1회, 시작 load1 기록 0건, 네트워크 단절과 앱 JVM 정지 제외, 만료는 시각 픽스처 |
+| [EXP-233-real-paypal-load-and-fault.md](EXP-233-real-paypal-load-and-fault.md) | - | 3 worker(순차), 구매자 계정 worker당 1 | 부하 193.5s, 환불 11.5s, 장애 run당 약 2~3분 | 주문 40건과 환불 13건(부하); 주문 6건과 환불 4건(장애); SKU 1개, 단가 1,000원 | S0/P0 | yes | 단일 호스트, run 1~3회, 실제 Sandbox 승인 시간이 지배, 장애 run 2건은 호스트 load1 오염, order_payment_process와 Kafka 경로 제외 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 197 |
-| rate 미기록 | 98 |
+| 실험 파일 | 198 |
+| rate 미기록 | 99 |
 | VU/thread 미기록 | 78 |
 | 가정/공식 절 미기재 | 0 |
 | rate는 있으나 VU 미기재 | 0 |

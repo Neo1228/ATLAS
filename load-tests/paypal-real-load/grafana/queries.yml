@@ -1,0 +1,26 @@
+# EVIDENCE=1 전용 postgres-exporter 질의(앱 PostgreSQL). process manager 3종과 환불 outbox 표의 상태별 행 수를 DB 에서 직접 센다.
+# 라벨 조합은 값이 0이어도 매번 내보내 완료 뒤에도 선이 사라지지 않게 한다.
+atlas_pm_rows:
+  query: |
+    SELECT t.name AS tbl, s.status, COALESCE(c.n, 0)::double precision AS rows
+    FROM (VALUES ('checkout_payment_process'), ('order_payment_process'), ('refund_payment_process'),
+                 ('refund_payment_preparation'), ('refund_payment_outbox'), ('payment_refund_result_outbox')) AS t(name)
+    CROSS JOIN (VALUES ('PENDING'), ('PUBLISHED'), ('DONE'), ('FAILED')) AS s(status)
+    LEFT JOIN (
+      SELECT 'checkout_payment_process' AS name, status, count(*) AS n FROM checkout_payment_process GROUP BY status
+      UNION ALL SELECT 'order_payment_process', status, count(*) FROM order_payment_process GROUP BY status
+      UNION ALL SELECT 'refund_payment_process', status, count(*) FROM refund_payment_process GROUP BY status
+      UNION ALL SELECT 'refund_payment_preparation', status, count(*) FROM refund_payment_preparation GROUP BY status
+      UNION ALL SELECT 'refund_payment_outbox', status, count(*) FROM refund_payment_outbox GROUP BY status
+      UNION ALL SELECT 'payment_refund_result_outbox', status, count(*) FROM payment_refund_result_outbox GROUP BY status
+    ) c ON c.name = t.name AND c.status = s.status
+  metrics:
+    - tbl:
+        usage: "LABEL"
+        description: "table name"
+    - status:
+        usage: "LABEL"
+        description: "status column"
+    - rows:
+        usage: "GAUGE"
+        description: "rows by status"
