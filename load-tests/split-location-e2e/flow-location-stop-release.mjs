@@ -10,18 +10,18 @@
 // 교차 모듈 transaction: 앱 DB 의 transaction 나이를 0.5초 간격으로 표집해 최댓값을 기록한다(정지 구간 포함 전체).
 //   정적 건수는 scripts/coupling-audit.py tx-static 이 정본이고 이 표집은 보조 관측이다.
 // 시계: 모든 시각은 이 프로세스의 Date.now()(호스트). 비밀·승인 URL·PayPal 식별자는 출력하지 않는다.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import {
-  sleep, LOC, STOCK_A, STOCK_B, BUY_QTY, EXPECT_A, EXPECT_B, RESULTS_DIR, APP_PG, RUN, capture, createSession, uuid,
-  sql, locSql, checks, check, checkTrue, stock, waitFor, workflowState, num, location, allocations, log,
+  sleep, LOC, STOCK_A, STOCK_B, EXPECT_A, EXPECT_B, RESULTS_DIR, capture, createSession, uuid,
+  sql, checks, check, checkTrue, stock, waitFor, workflowState, num, allocations, log,
+  startTxSampler, processRow, checkoutState, orderState, locationReservations, locationReservationCount, seedSplitCheckout,
 } from './stack.mjs';
 
 const DOWN_S = Number(process.env.DOWN_S || 20);
-const LONG_TX_MS = Number(process.env.LONG_TX_MS || 1500);
 const STEP_REMOTE_RELEASE = 64;
 const session = createSession('EXP-232 separate runtime stop');
-const { api, account, setupCatalog, createCheckout, closeBrowser } = session;
+const { api, closeBrowser } = session;
 const timeline = {};
 const stamp = (name) => { timeline[name] = Date.now(); };
 
@@ -51,56 +51,9 @@ async function startRuntimeB() {
   throw new Error('location B runtime 이 240초 안에 준비되지 않았다');
 }
 
-// 앱 DB transaction 나이 표집. 정지 구간에 원격 호출이 앱 transaction 을 붙잡으면 최댓값이 커진다.
-const txSamples = { count: 0, maxAgeMs: 0, overThreshold: 0 };
-const sampler = spawn('docker', ['exec', '-i', APP_PG, 'psql', '-q', '-U', 'atlas', '-d', 'atlas', '-At', '-F', '|'], { stdio: ['pipe', 'pipe', 'ignore'] });
-sampler.stdout.setEncoding('utf8');
-let samplerBuffer = '';
-sampler.stdout.on('data', (chunk) => {
-  samplerBuffer += chunk;
-  const lines = samplerBuffer.split('\n');
-  samplerBuffer = lines.pop();
-  for (const line of lines) {
-    if (!/^\d+(\.\d+)?$/.test(line.trim())) continue;
-    const ms = Math.round(Number(line) * 1000);
-    txSamples.count += 1;
-    txSamples.maxAgeMs = Math.max(txSamples.maxAgeMs, ms);
-    if (ms >= LONG_TX_MS) txSamples.overThreshold += 1;
-  }
-});
-sampler.stdin.write(`SELECT coalesce(max(extract(epoch FROM now() - xact_start)), 0)::numeric(10,3)
-  FROM pg_stat_activity WHERE datname = 'atlas' AND backend_type = 'client backend' AND pid <> pg_backend_pid()
-  AND xact_start IS NOT NULL AND application_name <> 'psql';
-\\watch 0.5
-`);
+const { txSamples, longTxMs: LONG_TX_MS, stop: stopSampler } = startTxSampler();
 
-async function seedCheckout(index) {
-  const catalog = await setupCatalog(`${RUN}-stop-release-seller-${index}@example.test`, `${RUN}-stop-release-sku-${index}`);
-  const { sellerId, skuId } = catalog;
-  sql(`INSERT INTO inventory_location(location_id, seller_id, location_code, name, priority, active) VALUES
-    ('${uuid(LOC.A.id)}', '${uuid(sellerId)}', 'E2E-A', 'A', 0, TRUE), ('${uuid(LOC.B.id)}', '${uuid(sellerId)}', 'E2E-B', 'B', 1, TRUE)
-    ON CONFLICT (location_id) DO UPDATE SET seller_id = EXCLUDED.seller_id`);
-  await location('PUT', 'A', `/stock/${sellerId}/${encodeURIComponent(skuId)}`, { sellerId, initialCapacity: STOCK_A });
-  await location('PUT', 'B', `/stock/${sellerId}/${encodeURIComponent(skuId)}`, { sellerId, initialCapacity: STOCK_B });
-  const buyer = await account('buyer', 100 + index, `${RUN}-stop-release-buyer-${index}@example.test`);
-  const item = await createCheckout(catalog, buyer, 100 + index, BUY_QTY);
-  const checkoutId = item.checkoutId;
-  const reserved = await waitFor('reserved', () => sql(`SELECT state FROM buyer_checkout WHERE checkout_id = '${checkoutId}'`), (s) => s === 'RESERVED', 40_000);
-  const orderId = sql(`SELECT order_id FROM purchase_order WHERE checkout_id = '${checkoutId}'`).split('\n').filter(Boolean)[0];
-  return { catalog, sellerId, skuId, buyer, checkoutId, orderId, reserved };
-}
-
-const processRow = (checkoutId) => {
-  const row = sql(`SELECT outcome, status, required_steps, completed_steps, attempts, coalesce(last_error_code, '') FROM checkout_payment_process WHERE checkout_id = '${uuid(checkoutId)}'`);
-  if (!row) return null;
-  const [outcome, status, required, completed, attempts, lastError] = row.split('\t');
-  return { outcome, status, required: num(required), completed: num(completed), attempts: num(attempts), lastError };
-};
-const checkoutState = (checkoutId) => sql(`SELECT state FROM buyer_checkout WHERE checkout_id = '${uuid(checkoutId)}'`);
-const orderState = (orderId) => sql(`SELECT state FROM purchase_order WHERE order_id = '${uuid(orderId)}'`);
-// 같은 스택의 앞 시나리오가 남긴 CLAIMED 행과 섞이지 않도록 이 주문의 reservation 만 본다.
-const locationReservations = (key, orderId) => locSql(key, `SELECT status, count(*) FROM inventory_reservation WHERE order_id = '${uuid(orderId)}' GROUP BY 1 ORDER BY 1`).replaceAll('\t', ':').replaceAll('\n', ',');
-const locationReservationCount = (key, orderId) => num(locSql(key, `SELECT count(*) FROM inventory_reservation WHERE order_id = '${uuid(orderId)}'`));
+const seedCheckout = (index) => seedSplitCheckout(session, 'stop-release', index);
 
 async function scenario(tag, index, outcome, trigger) {
   const t = {};
@@ -188,7 +141,7 @@ try {
   exitCode = 1;
   console.error('FAIL', error.message);
 } finally {
-  sampler.kill('SIGTERM');
+  stopSampler();
   try { docker('start', dbB); docker('start', jvmB); } catch { /* 이미 실행 중 */ }
   await closeBrowser?.();
   checkTrue('X1', `앱 DB transaction 나이 최댓값이 ${LONG_TX_MS}ms 미만(표집, 정지 구간 포함)`, txSamples.count > 0 && txSamples.overThreshold === 0, JSON.stringify(txSamples));

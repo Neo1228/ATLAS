@@ -9,6 +9,11 @@
 #   EVIDENCE=1   Prometheus, postgres-exporter, Grafana, image renderer 를 같은 project 에 띄우고 패널 PNG 를 $RESULTS_DIR/evidence 에 쓴다
 #   JFR=1        앱 JVM 에 JFR(profile 설정)을 켜고 끝에 jcmd 로 $RESULTS_DIR/app.jfr 로 덤프한다(kill -9 단계와 함께 쓰지 않는다)
 #   SKIP_BUILD=1 이미 빌드한 jar 사용, ATLAS_APP_JAR=<jar>  다른 release jar 로 실행(rollback 실험)
+#   KAFKA=1      단일 broker(compose profile kafka)를 띄우고 환불 command outbox, 환불 결과 event outbox, 비동기 결과 반영 flag 를 켠다(EXP-234).
+#                환불 topic 4개(DLQ 포함)를 만들고 broker 컨테이너 이름을 KAFKA_CONTAINER 로 load-flow.mjs 에 넘긴다. PHASES 에 kafka 를 쓴다.
+#   APP_EXTRA_ENV_ADD="NAME=value ..."  비밀이 아닌 환경 변수를 앱에 더한다(예: 이전 release jar 의 payment-process flag 를 false 로)
+#   INITIAL_STOCK  SKU 초기 재고(기본 2000, saturation 단계는 20000)
+#   FLAG_OFF=1   load-flow.mjs 에 전달: payment-process flag 를 끈 이전 release 경로라 checkout, refund process 행이 없는 것을 정상으로 본다
 #   RESULTS_DIR  결과 위치(기본 $ATLAS_LOCAL/out/exp233/<시각>)
 # 호스트 전체 잠금(measure-lock.sh)은 빌드보다 먼저 잡고 정리할 때 푼다. MEASURE_LOCK_HELD=1 이면 호출자가 잡은 잠금을 그대로 쓴다.
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
@@ -27,6 +32,7 @@ lock_held=0
 app_pid=''
 cleanup_done=0
 export DB_PASSWORD=${DB_PASSWORD:-atlas-real-local}
+export KAFKA_PORT=${KAFKA_PORT:-19892}
 export PROMETHEUS_CONFIG="$private/prometheus.yml"
 compose=(docker compose --project-name "$project" -f "$harness/compose.yaml")
 
@@ -51,8 +57,8 @@ cleanup() {
         wait "$app_pid" 2>/dev/null || :
     fi
     docker unpause "$("${compose[@]}" ps -q app-postgres 2>/dev/null)" >/dev/null 2>&1 || :
-    "${compose[@]}" --profile evidence down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
-    remaining=$("${compose[@]}" --profile evidence ps -aq 2>/dev/null) || cleanup_failed=1
+    "${compose[@]}" --profile evidence --profile kafka down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
+    remaining=$("${compose[@]}" --profile evidence --profile kafka ps -aq 2>/dev/null) || cleanup_failed=1
     [[ -z $remaining ]] || cleanup_failed=1
     rm -rf "$private" || cleanup_failed=1
     if (( lock_held )); then bash "$root/.omp/scripts/measure-lock.sh" release "$lock_tag" >/dev/null 2>&1 || :; fi
@@ -82,7 +88,9 @@ export MAIL_SMTP_PORT=${MAIL_SMTP_PORT:-19826}
 export MAIL_API_PORT=${MAIL_API_PORT:-19825}
 export PROM_PORT=${PROM_PORT:-19890}
 export GRAFANA_PORT=${GRAFANA_PORT:-13113}
-for port in "$APP_PORT" "$APP_PG_PORT" "$MAIL_SMTP_PORT" "$MAIL_API_PORT"; do
+ports_to_check=("$APP_PORT" "$APP_PG_PORT" "$MAIL_SMTP_PORT" "$MAIL_API_PORT")
+if [[ ${KAFKA:-} == 1 ]]; then ports_to_check+=("$KAFKA_PORT"); fi
+for port in "${ports_to_check[@]}"; do
     if nc -z 127.0.0.1 "$port" 2>/dev/null; then fail "포트 $port 를 다른 프로세스가 사용 중이다."; fi
 done
 
@@ -140,16 +148,40 @@ E
 chmod 644 "$PROMETHEUS_CONFIG"
 
 profile_args=()
-if [[ ${EVIDENCE:-} == 1 ]]; then profile_args=(--profile evidence); fi
+if [[ ${EVIDENCE:-} == 1 ]]; then profile_args+=(--profile evidence); fi
+if [[ ${KAFKA:-} == 1 ]]; then profile_args+=(--profile kafka); fi
 "${compose[@]}" ${profile_args[@]+"${profile_args[@]}"} up -d --wait
 app_pg=$("${compose[@]}" ps -q app-postgres)
 [[ -n $app_pg ]] || fail '격리 PostgreSQL 컨테이너를 찾지 못했다.'
+kafka_env=''
+if [[ ${KAFKA:-} == 1 ]]; then
+    kafka_container=$("${compose[@]}" --profile kafka ps -q kafka)
+    [[ -n $kafka_container ]] || fail 'Kafka 컨테이너를 찾지 못했다.'
+    # topic 은 partition 3, replication 1(단일 broker). DLQ 는 consumer 오류 처리가 "<topic>.dlq" 로 보낸다(NotificationEventConfiguration).
+    for topic in atlas.refund.events atlas.refund.events.dlq atlas.payment.events atlas.payment.events.dlq; do
+        docker exec "$kafka_container" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
+            --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 1 >/dev/null
+    done
+    export KAFKA_CONTAINER="$kafka_container"
+    # 환불 command outbox(order 쪽 기록, relay, consumer)와 환불 결과 event outbox(payment 쪽 기록, relay, consumer), 결과의 비동기 반영.
+    kafka_env="ATLAS_REFUND_OUTBOX_ENABLED=true ATLAS_REFUND_OUTBOX_RELAY_ENABLED=true ATLAS_REFUND_OUTBOX_CONSUMER_ENABLED=true ATLAS_REFUND_OUTBOX_BOOTSTRAP_SERVERS=127.0.0.1:$KAFKA_PORT"
+    kafka_env="$kafka_env ATLAS_PAYMENT_OUTBOX_ENABLED=true ATLAS_PAYMENT_OUTBOX_RELAY_ENABLED=true ATLAS_PAYMENT_OUTBOX_CONSUMER_ENABLED=true ATLAS_PAYMENT_OUTBOX_BOOTSTRAP_SERVERS=127.0.0.1:$KAFKA_PORT"
+    kafka_env="$kafka_env ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY=true"
+    # shadow 대사 scanner(ADR-0214)를 5초 간격으로 켜서 환불 결과 event 의 미전달, 주문 불일치 finding 을 단계 안에서 확인한다(기본 5분 주기, 기본 stale 기준 5분은 그대로).
+    kafka_env="$kafka_env ATLAS_RECONCILIATION_SCANNER_ENABLED=true ATLAS_RECONCILIATION_SCANNER_INITIAL_DELAY=PT10S ATLAS_RECONCILIATION_SCANNER_POLL_INTERVAL=PT5S"
+fi
+# saturation 단계는 구매자 한 명이 열린 checkout 을 계속 만들므로 구매자별 열린 checkout 과 예약 수량 한도를 올린다(ADR-0127 의 기본값 1, 50 은 그대로 둔 채 이 시험에서만).
+saturation_env=''
+if [[ ,${PHASES:-load}, == *,saturation,* ]]; then
+    saturation_env="ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS=100000 ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS=100000"
+    export INITIAL_STOCK=${INITIAL_STOCK:-20000}
+fi
 
 export PRIVATE_DIR="$private" BASE_URL="http://127.0.0.1:$APP_PORT" MAIL_API_URL="http://127.0.0.1:$MAIL_API_PORT"
 export DB_PORT="$APP_PG_PORT" DIRECT_PAYPAL=YES
 export ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true
 # 부하 하네스가 한 origin(127.0.0.1)에서 가입과 로그인을 반복하므로 인증 origin 한도만 올린다(EXP-231 과 같은 값).
-export APP_EXTRA_ENV="ATLAS_AUTH_THROTTLE_ORIGIN_LIMIT=100000"
+export APP_EXTRA_ENV="ATLAS_AUTH_THROTTLE_ORIGIN_LIMIT=100000 $kafka_env $saturation_env ${APP_EXTRA_ENV_ADD:-}"
 if [[ ${JFR:-} == 1 ]]; then
     export APP_EXTRA_JAVA_OPTS="-XX:StartFlightRecording=settings=profile,name=exp233"
 fi

@@ -1,0 +1,17 @@
+# 원본 앱 PostgreSQL의 행 수. 읽기 모델이 따라잡아야 하는 목표값을 JVM과 별개로 센다.
+atlas_rms_source:
+  query: |
+    SELECT kind, n::double precision AS n FROM (
+      SELECT 'product' AS kind, count(*) AS n FROM product
+      UNION ALL SELECT 'ledger_entry', count(*) FROM settlement_entry WHERE seller_id IS NOT NULL
+      UNION ALL SELECT 'entry_event', count(*) FROM settlement_entry_event
+      UNION ALL SELECT 'product_change_unpublished', count(*) FROM product_change_event WHERE published_at IS NULL
+      UNION ALL SELECT 'paid_checkout', count(*) FROM buyer_checkout WHERE state = 'PAID'
+    ) t
+  metrics:
+    - kind:
+        usage: "LABEL"
+        description: "source row kind"
+    - n:
+        usage: "GAUGE"
+        description: "source row count"

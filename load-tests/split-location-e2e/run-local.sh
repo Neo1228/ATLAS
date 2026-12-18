@@ -9,6 +9,9 @@
 #       FLOWS="flow.mjs flow-return.mjs"(같은 스택에서 순서대로 실행할 시나리오, 기본 flow.mjs).
 #       CRASH_FLOW=1: crash-flow.mjs(EXP-186) 전용 구성. Toxiproxy 를 띄워 PayPal capture 호출과 location A 호출을 proxy 로 보내고,
 #       응답을 붙잡은 채 앱 JVM 을 kill -9 한 뒤 재기동한다. 이 모드는 FLOWS 를 crash-flow.mjs 로 고정한다.
+#       PARTITION_FLOW=1: flow-location-partition.mjs(EXP-235) 전용 구성. 앱의 location B 호출만 Toxiproxy(location-b)를 거치게 해서
+#       hang(timeout toxic), refuse(proxy disable), latency 단절을 만든다. 기본 FLOWS 는 flow-location-partition.mjs 이고
+#       FAULTS, PARTITION_SCENARIOS, HANG_S, LATENCY_MS, SLOW_MS 는 그 흐름이 읽는다. CRASH_FLOW 와 함께 쓰지 않는다.
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
 set -euo pipefail
 umask 077
@@ -60,8 +63,8 @@ cleanup() {
         kill -KILL "$app_pid" 2>/dev/null || :
         wait "$app_pid" 2>/dev/null || :
     fi
-    "${compose[@]}" --profile evidence --profile crash --profile obs down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
-    remaining=$("${compose[@]}" --profile evidence --profile crash --profile obs ps -aq 2>/dev/null) || cleanup_failed=1
+    "${compose[@]}" --profile evidence --profile crash --profile partition --profile obs down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
+    remaining=$("${compose[@]}" --profile evidence --profile crash --profile partition --profile obs ps -aq 2>/dev/null) || cleanup_failed=1
     [[ -z $remaining ]] || cleanup_failed=1
     rm -rf "$private" || cleanup_failed=1
     if (( lock_held )); then bash "$root/.omp/scripts/measure-lock.sh" release "$lock_tag" >/dev/null 2>&1 || :; fi
@@ -135,6 +138,11 @@ profile_args=()
 if [[ ${EVIDENCE:-} == 1 ]]; then profile_args=(--profile evidence); fi
 crash_flow=${CRASH_FLOW:-0}
 if [[ $crash_flow == 1 ]]; then profile_args+=(--profile crash); fi
+partition_flow=${PARTITION_FLOW:-0}
+if [[ $partition_flow == 1 ]]; then
+    [[ $crash_flow != 1 ]] || fail 'CRASH_FLOW 와 PARTITION_FLOW 는 함께 쓸 수 없다.'
+    profile_args+=(--profile partition)
+fi
 # OBS_EXTRA=1(crash-flow 보조 관측): Loki(앱 로그 뷰)와 Jaeger(복구 worker trace). EVIDENCE=1 과 함께 쓴다.
 obs_extra=${OBS_EXTRA:-0}
 if [[ $obs_extra == 1 ]]; then profile_args+=(--profile obs); fi
@@ -158,6 +166,7 @@ done
 export PRIVATE_DIR="$private" BASE_URL="http://127.0.0.1:$APP_PORT" MAIL_API_URL="http://127.0.0.1:$MAIL_API_PORT"
 export DB_PORT="$APP_PG_PORT" DIRECT_PAYPAL=YES
 location_a_url="http://127.0.0.1:$INVENTORY_LOCATION_A_PORT"
+location_b_url="http://127.0.0.1:$INVENTORY_LOCATION_B_PORT"
 extra_args="--atlas.order-inventory-reservation.enabled=true --atlas.order-inventory-reservation.split-allocation-enabled=true"
 if [[ $crash_flow == 1 ]]; then
     # PayPal 은 JVM hosts 파일로 loopback Toxiproxy 에 고정한다(TLS SNI·인증서 검증은 실제 Sandbox 호스트명 그대로).
@@ -175,7 +184,15 @@ if [[ $crash_flow == 1 ]]; then
     extra_args="$extra_args --atlas.order-inventory-reservation.read-timeout=PT30S --atlas.order-inventory-reservation.recovery.lease-duration=PT90S --atlas.payment.paypal.read-timeout=PT20S"
     FLOWS=crash-flow.mjs
 fi
-export APP_EXTRA_ENV="ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN=$reservation_api_token INVENTORY_LOCATION_SERVICE_TOKEN=$INVENTORY_LOCATION_SERVICE_TOKEN ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS=$location_a=$location_a_url;$location_b=http://127.0.0.1:$INVENTORY_LOCATION_B_PORT"
+if [[ $partition_flow == 1 ]]; then
+    # 앱의 location B 호출만 Toxiproxy 를 거친다(PayPal 은 실제 Sandbox 로 직접, 하네스의 재고 조회는 B 에 직접).
+    # 읽기 제한 등 timeout 은 앱 기본값 그대로 둔다(그 값이 단절을 끊는 시간이다).
+    export TOXI_API_PORT=${TOXI_API_PORT:-19480} TOXI_LOCATION_B_PORT=${TOXI_LOCATION_B_PORT:-19485}
+    export TOXI_API_URL="http://127.0.0.1:$TOXI_API_PORT"
+    location_b_url="http://127.0.0.1:$TOXI_LOCATION_B_PORT"
+    FLOWS=${FLOWS:-flow-location-partition.mjs}
+fi
+export APP_EXTRA_ENV="ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN=$reservation_api_token INVENTORY_LOCATION_SERVICE_TOKEN=$INVENTORY_LOCATION_SERVICE_TOKEN ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS=$location_a=$location_a_url;$location_b=$location_b_url"
 export APP_EXTRA_ARGS="$extra_args"
 export JAEGER_PORT=${JAEGER_PORT:-19686} JAEGER_OTLP_PORT=${JAEGER_OTLP_PORT:-19318} LOKI_PORT=${LOKI_PORT:-19100}
 if [[ $obs_extra == 1 ]]; then
@@ -186,20 +203,23 @@ if [[ $obs_extra == 1 ]]; then
     export LOKI_URL="http://127.0.0.1:$LOKI_PORT" JAEGER_URL="http://127.0.0.1:$JAEGER_PORT"
 fi
 export ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true
-if [[ $crash_flow == 1 ]]; then
+if [[ $crash_flow == 1 || $partition_flow == 1 ]]; then
     for _ in $(seq 1 30); do curl --noproxy '*' -fsS "$TOXI_API_URL/version" >/dev/null 2>&1 && break; sleep 1; done
     curl --noproxy '*' -fsS "$TOXI_API_URL/version" >/dev/null || fail 'Toxiproxy API 가 시작되지 않았다.'
     create_proxy() {
         curl --noproxy '*' -fsS -X POST "$TOXI_API_URL/proxies" -H 'Content-Type: application/json' \
             -d "{\"name\":\"$1\",\"listen\":\"0.0.0.0:$2\",\"upstream\":\"$3\",\"enabled\":true}" >/dev/null
     }
-    # Colima VM 의 DNS 조회는 4초 걸린다(2026-12-10 측정 time_namelookup=4.00s). Toxiproxy 가 upstream 호스트명을 풀면 앱의
-    # PayPal connect timeout(2초)을 넘겨 결제 제출이 UNKNOWN 으로 끝난다. 호스트에서 한 번 풀어 IP 로 지정한다
-    # (TLS SNI·인증서 검증은 앱이 호스트명으로 하므로 영향 없음).
-    paypal_ip=$(python3 -c 'import socket; print(socket.gethostbyname("api-m.sandbox.paypal.com"))')
-    [[ $paypal_ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'api-m.sandbox.paypal.com 의 IP 를 풀지 못했다.'
-    create_proxy paypal-sandbox 18481 "$paypal_ip:443"
-    create_proxy location-a 18483 inventory-location-a:8090
+    if [[ $partition_flow == 1 ]]; then create_proxy location-b 18485 inventory-location-b:8090; fi
+    if [[ $crash_flow == 1 ]]; then
+        # Colima VM 의 DNS 조회는 4초 걸린다(2026-12-10 측정 time_namelookup=4.00s). Toxiproxy 가 upstream 호스트명을 풀면 앱의
+        # PayPal connect timeout(2초)을 넘겨 결제 제출이 UNKNOWN 으로 끝난다. 호스트에서 한 번 풀어 IP 로 지정한다
+        # (TLS SNI·인증서 검증은 앱이 호스트명으로 하므로 영향 없음).
+        paypal_ip=$(python3 -c 'import socket; print(socket.gethostbyname("api-m.sandbox.paypal.com"))')
+        [[ $paypal_ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'api-m.sandbox.paypal.com 의 IP 를 풀지 못했다.'
+        create_proxy paypal-sandbox 18481 "$paypal_ip:443"
+        create_proxy location-a 18483 inventory-location-a:8090
+    fi
 fi
 bash "$real/start-app.sh" > "$private/application.log" 2>&1 &
 app_pid=$!

@@ -44,7 +44,7 @@
 
 - 2단계 복귀(`enabled=false`) 실행 증거 0건, 복귀 전 조건은 코드 읽기에서 도출
 - 단일 호스트, 시나리오당 1회, `DOWN_S` 20초와 90초 2조건, 정지 방식은 SIGKILL(연결 거절 즉시 응답)
-- 네트워크 단절(응답 지연), 앱 JVM 정지, location A 정지, 결제 시작 뒤 B의 DB 정지 조합 실행 0건
+- 네트워크 단절(응답 지연)은 [ADR-0221](ADR-0221-readmodel-separate-runtime-result.md)에서 location B 단절로 추가, 앱 JVM 정지, location A 정지, 결제 시작 뒤 B의 DB 정지 조합 실행 0건
 - 만료 경로는 만료 시각을 DB에서 과거로 바꾼 픽스처
-- 검색 read model과 정산 조회 투영의 별도 JVM과 DB 실행 0건
+- 검색 read model과 정산 조회 투영의 별도 JVM과 DB 실행은 [ADR-0221](ADR-0221-readmodel-separate-runtime-result.md)에서 추가
 - 교차 모듈 transaction 동적 표집은 보조 증거, 근거는 정적 건수와 코드

@@ -55,9 +55,16 @@
 | 실제 stack DB pause 15초 중 capture와 환불 | EXP-233 `dbpause2`~`dbpause4` | 관찰, 세 run 모두 중복 0과 수렴, 요청은 pause 중 503, unpause 뒤 34~59초에 수렴, 시간 값은 호스트 오염 run이라 맥락용 |
 | 실제 stack 앱 JVM kill -9 중 capture와 환불 | EXP-233 `crash1` | 관찰, 중복 0과 수렴, 재기동 healthy 뒤 45~66초에 수렴 |
 | 이전 release(`b2525611`) 재배포 | EXP-233 `old-fresh`, `redeploy2` | 관찰, 새 DB와 cutover 뒤 DB 모두 기동, 주문과 환불 수렴, Flyway는 앞선 version 87을 경고만 남기고 수용 |
-| 실제 stack에서 flag false legacy 경로(`b2525611`) | 실행 0건 | 이전 release 기본값(process manager 경로)만 관찰, flag false 경로는 별도 실행 필요 |
-| 환불 결과 event outbox와 환불 command outbox(Kafka) | 실행 0건 | 기본값에서 꺼진 채 행 0건만 관찰, Kafka를 켠 실제 stack 실행 필요 |
-| 주문 단위 결제 경로의 `order_payment_process` | 실행 0건 | checkout 경로는 행 0건, 주문 단위 결제 경로의 실제 Sandbox 시험 필요 |
+| 실제 stack에서 flag false 단일 transaction 경로(`b2525611`, checkout, refund 경로) | [EXP-234](../03-experiments/EXP-234-kafka-order-path-saturation.md) `flagoff1` | 관찰, 세 flag false, 새 DB, 주문 4건과 환불 2건 수렴, 세 process 표 0행, Sandbox 중복 0, 새 DB 밖의 DB 상태 호환성은 실행 0건 |
+| 주문 단위 결제(campaign ticket) flag false 경로 | 실행 0건 | `ATLAS_ORDER_PAYMENT_PROCESS_ENABLED=false` 경로의 campaign 주문은 하네스(`FLAG_OFF=1 PHASES=orderpay`)만 준비, EXP-234 후속 run 절에 결과가 없으면 실행 0건 |
+| 환불 command outbox와 환불 결과 event outbox(Kafka 단일 broker) | EXP-234 `kafka1`, `kafka2` | 관찰, 환불 10건 Sandbox 중복 0, 두 outbox 10행 `DONE`, DLQ 0, consumer lag 0, 대사 finding 0, payment topic 중복 발행 1건을 consumer inbox가 흡수 |
+| Kafka broker `docker pause` 15초 중 환불(provider 호출 claim 직후) | EXP-234 `kafka1`, `kafka2` | 관찰, 장애 wave 환불 5건씩 재시도 없이 수렴, 수렴은 unpause 뒤 0.3~9.6초, 중복 환불 0. broker kill, 네트워크 단절, consumer 중지, 다중 broker는 실행 0건 |
+| 주문 단위 결제 경로의 `order_payment_process`(campaign ticket 주문) | EXP-234 `orderpay1` | 관찰, 주문 6건 capture 중복 0, process 6행 `DONE`, 주문 기준 환불 2건 수렴, 취소와 만료 경로는 실행 0건 |
+| 결제 제출 포화(worker 3~24, 단계 20초) | EXP-234 `saturation1`~`saturation4` | 관찰, 기본 설정은 worker 4까지 오류 0이고 6에서 `LOAD_SHED` 503 시작, 거절을 끈 구성은 24 worker까지 429와 5xx 0, 처리량은 앱 단독 용량 아님 |
+| 검색 read model의 별도 JVM과 PostgreSQL 정지와 시작 | [EXP-235](../03-experiments/EXP-235-readmodel-separation-and-network-partition.md) | 관찰, 쓰기 흐름 도중 `kill -9`와 DB 정지 뒤 유실 0과 중복 0 수렴, 정지 동안 원본 쓰기 555건과 실제 checkout 성공, 시간 값은 호스트 오염 구간 포함이라 맥락용 |
+| 정산 조회 투영의 별도 JVM과 PostgreSQL 정지와 시작 | EXP-235 | 관찰, 원장 항목 8,508개와 판매자 24명 잔액 일치, `drift` 0, 트리거 `DISABLE` 뒤 이벤트와 투영 불변 |
+| location B 네트워크 단절(hang, 거절, 응답 지연) 중 취소와 승인 뒤 claim과 환불 | EXP-235 | 관찰, 단절 동안 종결 0건과 `attempts=0`, 해제 뒤 수렴, PayPal capture와 환불 1건, hang과 거절은 응답 시간만 다름 |
+| app PostgreSQL 네트워크 단절, flag 끔 rollback과 앱 재시작 | 실행 0건 | 실제 stack 실행 필요 |
 | rollback 또는 재배포 도중 재시작 | 실행 0건 | 실제 stack 실행 필요 |
 
 ## cutover gate 실행 결과
@@ -81,4 +88,5 @@
 
 - 이 문서의 범위는 절차 정본, 경계별 cutover 실행 완료 주장 0건
 - 실제 PayPal Sandbox 부하와 장애 관찰: [EXP-233](../03-experiments/EXP-233-real-paypal-load-and-fault.md), 위 장애 matrix 표의 관찰 행이 범위 전부
-- 실행 0건 항목(flag false 경로, Kafka 경로, 주문 단위 결제 경로, 재배포 도중 재시작) 잔존 기간 #1364 완료 처리 금지
+- 실제 PayPal Sandbox 부하와 Kafka 경로, 주문 단위 결제, flag false 경로 관찰: [EXP-234](../03-experiments/EXP-234-kafka-order-path-saturation.md), 위 장애 matrix 표의 관찰 행이 범위 전부
+- 실행 0건 항목(재배포 도중 재시작, 주문 단위 결제 flag false 경로, broker pause 외 Kafka 장애, campaign 주문 취소와 만료, app PostgreSQL 단절) 잔존 기간 #1364 완료 처리 금지

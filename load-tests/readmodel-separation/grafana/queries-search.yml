@@ -1,0 +1,11 @@
+# 검색 read model PostgreSQL의 행 수.
+atlas_rms_search:
+  query: |
+    SELECT 'product_search' AS kind, count(*)::double precision AS n FROM product_search
+  metrics:
+    - kind:
+        usage: "LABEL"
+        description: "read model row kind"
+    - n:
+        usage: "GAUGE"
+        description: "read model row count"
