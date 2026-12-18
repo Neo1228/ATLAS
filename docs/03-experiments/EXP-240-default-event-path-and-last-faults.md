@@ -179,7 +179,7 @@
 - SQL 출력은 `DROP TRIGGER`, `DROP FUNCTION`, `DROP TABLE`, `DROP TABLE`, `DROP FUNCTION`, `DELETE 1`, 오류 0건
 - 스크립트는 원본 DB의 outbox 트리거, 함수 2개, 표 2개와 Flyway version 41 행만 지우고 원장 항목과 별도 투영 DB의 표와 행은 변경 0건. 투영 DB의 데이터를 되돌리는 전체 투영 rollback은 이 스크립트 범위 밖
 - 같은 jar를 rollback 뒤 재기동하면 Flyway 12.4.0 검증 오류로 healthy가 되지 않음: `Detected resolved migration not applied to database: 41. To allow executing this migration, set -outOfOrder=true.` Flyway가 V42~V87을 이미 적용한 상태에서 V41 기록만 지웠고 기본 `outOfOrder`가 false이기 때문
-- rollback 스크립트 주석의 "같은 이미지가 다시 V41를 적용하게 한다"는 현재 Flyway 설정에서는 불성립. 이전 release 이미지(V41 부재)로 기동하거나 `outOfOrder` 또는 무시 설정이 필요하며, relay 기동 0건
+- rollback 스크립트 주석의 "같은 이미지가 다시 V41를 적용하게 한다"는 당시 Flyway 설정에서는 불성립, 이후 `spring.flyway.out-of-order=true` 기본 설정과 재적용 시험을 [EXP-241](EXP-241-flyway-rollback-reapply.md)에서 추가하며, relay 기동 0건
 
 ## GUI와 프로파일
 
@@ -204,7 +204,7 @@
 - 만료는 대상 주문의 `checkout_expires_at`만 SQL로 과거로 옮겨 1초 sweep을 관찰. 10분 자연 만료와 clock 이동은 실행 0건
 - 취소와 만료 경로는 `order_payment_process` 행을 만들지 않았으므로 process의 `CANCELLED` 또는 `EXPIRED` outcome 수렴은 이 실험에서 관찰 0건
 - V41 rollback 시험의 투영 DB 표는 모듈의 settlement-projection migration SQL을 psql로 직접 적용해 만들었고 투영 role JVM과 Kafka 소비자 기동 0건. 원본 outbox 트리거와 cursor는 2건과 1행의 최소 시드, relay 기동 상태와 대용량 데이터에서의 rollback 시간은 실행 0건
-- V41 rollback 뒤 이전 release jar 기동과 데이터 손실 없는 재적용, `outOfOrder=true` 기동은 실행 0건
+- V41 rollback 뒤 이전 release jar 기동은 실행 0건, 같은 jar의 `outOfOrder=true` 재적용은 [EXP-241](EXP-241-flyway-rollback-reapply.md)에서 시험
 - Grafana 패널 PNG는 기본 경로 2장만 수집, Kafka 장애와 V41 run의 대시보드 캡처 0건
 
 ## 재현

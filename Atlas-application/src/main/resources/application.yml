@@ -84,6 +84,10 @@ spring:
       # (EXP-188 H11: 30초 뒤에도 virtualxid 대기 1건). false 면 세션 advisory lock 을 써서 같은 문장이 2초에 끝난다.
       # 다중 인스턴스 기동의 직렬화는 그대로다(세션 lock 도 migrate 동안 쥔다). FlywayConcurrentMigrationIntegrationTest 가 고정한다.
       transactional-lock: false
+    # scripts/db/rollback/*.sql 은 해당 버전 행을 이력에서 지워 같은 jar가 다시 적용하게 한다. 그 뒤 더 높은 버전이 이미
+    # 적용된 DB에서 낮은 버전 V41를 기동 시 재적용하려면 Flyway validation과 migrate가 필요로 한다(EXP-240).
+    # 되돌린 migration이 다음 기동에서 다시 적용될 수 있게 기본 허용한다.
+    out-of-order: true
   jpa:
     open-in-view: false
     hibernate:
