@@ -204,17 +204,18 @@
 | [EXP-229-fx-freshness-handoff.md](EXP-229-fx-freshness-handoff.md) | N/A: 단위 계약 검증, 운영 요청률 미측정 | 가상 시계 독자 8개와 갱신자 1개 | 세대 교체 1,000회, 두 앱 비교 0회 | 17,200원, 1,332.4원/USD 및 1,340원/USD | S0/P0 | yes | 타 Testcontainer로 전용 실행 차단, 실제 DB 경합과 부하 6쌍 미실행 |
 | [EXP-230-eda-p1-shadow-reconciliation.md](EXP-230-eda-p1-shadow-reconciliation.md) | 알림 100건/s + 감사 100건/s, duplicate 3,000건 replay | 앱 JVM 2대, consumer JVM 3대+rebalance 1대, consumer thread 1 | dup 10초, reverse 10초, stop-resume 20초, rebalance 40초, broker 40초(중지 20초), poison 30초 | 계정 50,000개, 알림, 감사 각 1,000~4,000건 | S0/P0 | yes | P1 shadow, 장애 검증, steady 최대 처리량, 운영 SLO 측정 아님 |
 | [EXP-231-process-manager-cutover-load.md](EXP-231-process-manager-cutover-load.md) | W1 checkout 100 세션/s(300 요청/s), W2 결제 제출 50 세션/s(200 요청/s) | 24 VU, arm당 3회 | 각 workload 60초, warm-up 20초와 15초 제외 | run마다 새 PostgreSQL, 판매자 1명, SKU 2개, 구매자 24명 합성 | S0/P0 | yes | provider 호출 0건, 결과 반영 단계는 부하 경로 밖, 단일 호스트 3회 반복 |
+| [EXP-232-separate-runtime-verification.md](EXP-232-separate-runtime-verification.md) | - | - | 126s(정지 시나리오), 결제 시나리오 70~80s | seller 시나리오당 1~2; location 2 (A=2, B=3); 구매 수량 4 | S0/P0 | yes | run 1회, 시작 load1 기록 0건, 네트워크 단절과 앱 JVM 정지 제외, 만료는 시각 픽스처 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 196 |
-| rate 미기록 | 97 |
-| VU/thread 미기록 | 77 |
+| 실험 파일 | 197 |
+| rate 미기록 | 98 |
+| VU/thread 미기록 | 78 |
 | 가정/공식 절 미기재 | 0 |
 | rate는 있으나 VU 미기재 | 0 |
-| rate와 VU 모두 미기재 | 77 |
+| rate와 VU 모두 미기재 | 78 |
 
 ### rate는 있으나 VU가 없는 문서
 

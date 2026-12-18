@@ -9,5 +9,5 @@ width="${3:-1600}"
 height="${4:-1000}"
 docker run --rm -v "$(dirname "$html"):/in:ro" -v "$(dirname "$png"):/out" \
   mcr.microsoft.com/playwright@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 \
-  sh -c "npx playwright screenshot --viewport-size=\"${width},${height}\" --full-page --wait-for-timeout=3000 file:///in/$(basename "$html") /out/$(basename "$png")"
+  sh -c "npx --yes playwright@1.65.2 screenshot --viewport-size=\"${width},${height}\" --full-page --wait-for-timeout=3000 file:///in/$(basename "$html") /out/$(basename "$png")"
 echo "$png"
