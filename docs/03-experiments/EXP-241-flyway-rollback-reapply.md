@@ -24,5 +24,5 @@
 
 - rollback 재적용 시험은 빈 DB 전체 migration과 6개 rollback 스크립트만 확인. 실제 운영 데이터가 든 DB의 재적용 시험 0건
 - 앞선 시험은 18초에 V41 1건만 확인했고, [EXP-188 H6d](EXP-188-online-migration-lock-safety.md)가 `outOfOrder=true`에서 5개 재적용을 관찰
-- 이전 release jar 시험은 readiness와 Flyway 상태만 확인, 실제 주문과 환불 흐름 실행 0건
+- 이전 release jar 시험은 readiness와 Flyway 상태만 확인했고, 실제 주문과 환불 흐름은 [EXP-242](EXP-242-rollback-data-oldjar-and-natural-expiry.md)에서 확인
 - `out-of-order=true`는 낮은 버전 migration의 늦은 추가 자동 차단 0건. CI `scripts/db/migration-lint.py`의 `version-order`와 `version-collision`이 새 낮은 번호와 열린 PR 번호 충돌을 거부하고 배포 순서로 보완

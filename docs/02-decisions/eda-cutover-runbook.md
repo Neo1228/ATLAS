@@ -70,7 +70,7 @@
 | flag 끔 rollback | N/A | [ADR-0218](adr/ADR-0218-process-manager-cutover-gate-result.md)로 flag 삭제, rollback은 이전 release 재배포(위 `redeploy2` 관찰) |
 | 검색 read model flag false rollback | [EXP-239](../03-experiments/EXP-239-redeploy-kill-and-readmodel-rollback.md) `readmodel-rollback1` | 관찰, role JVM과 전용 DB 정지, 같은 jar와 flag false 재기동, 원본 `GET /api/products/search` 200으로 상품 12건 일치, read model 경로 404, 상품 쓰기와 outbox 발행 정상, 트리거 상태 불변 |
 | rollback 또는 재배포 도중 재시작 | [EXP-239](../03-experiments/EXP-239-redeploy-kill-and-readmodel-rollback.md) `redeploy-kill1` | 관찰, 이전 release(`b2525611`) jar 기동 1,573 ms에 kill -9 뒤 재기동, Flyway는 version 87을 경고만 남기고 수용, 주문 2건과 환불 1건 수렴, Sandbox와 DB 중복 0, 정체와 FAILED 행 0 |
-| V41 rollback 뒤 같은 jar와 이전 release jar 재기동 | [EXP-241](../03-experiments/EXP-241-flyway-rollback-reapply.md) | 관찰, 6개 rollback 스크립트 재적용 시험 통과, 이전 release `b2525611`은 `SPRING_FLYWAY_OUT_OF_ORDER=true`로 V41을 재적용하고 readiness UP |
+| V41 rollback 뒤 같은 jar와 이전 release jar 재기동 | [EXP-241](../03-experiments/EXP-241-flyway-rollback-reapply.md), [EXP-242](../03-experiments/EXP-242-rollback-data-oldjar-and-natural-expiry.md) | 관찰, 6개 rollback 스크립트 재적용 시험 통과, 시드 행 보존, 이전 release `b2525611`이 V41 재적용 뒤 주문과 환불 수렴 9/9, 자연 만료 수렴 11/11 |
 
 ## cutover gate 실행 결과
 
@@ -94,6 +94,6 @@
 - 이 문서의 범위는 절차 정본, 경계별 cutover 실행 완료 주장 0건
 - 실제 PayPal Sandbox 부하와 장애 관찰: [EXP-233](../03-experiments/EXP-233-real-paypal-load-and-fault.md), 위 장애 matrix 표의 관찰 행이 범위 전부
 - 실제 PayPal Sandbox 부하와 Kafka 경로, 주문 단위 결제, flag false 경로 관찰: [EXP-234](../03-experiments/EXP-234-kafka-order-path-saturation.md), 위 장애 matrix 표의 관찰 행이 범위 전부
-- 실행 0건 항목 0건, campaign 주문 취소와 만료는 만료 시각을 앞당긴 fixture라 자연 10분 대기 실행 0건, 정산 V41 rollback 뒤 같은 jar 재기동은 `spring.flyway.out-of-order=true` 기본 설정으로 V41 재적용([EXP-241](../03-experiments/EXP-241-flyway-rollback-reapply.md))
+- 실행 0건 항목 0건, campaign 주문 취소와 만료는 만료 시각을 앞당긴 fixture와 자연 10분 대기 [EXP-242](../03-experiments/EXP-242-rollback-data-oldjar-and-natural-expiry.md) 모두 관찰, 정산 V41 rollback 뒤 같은 jar 재기동은 `spring.flyway.out-of-order=true` 기본 설정으로 V41 재적용([EXP-241](../03-experiments/EXP-241-flyway-rollback-reapply.md))
 - 환불 Kafka 경로 flag 3종(`ATLAS_REFUND_OUTBOX_ENABLED`, `ATLAS_PAYMENT_OUTBOX_ENABLED`, `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`)은 기본 true로 전환, [EXP-240](../03-experiments/EXP-240-default-event-path-and-last-faults.md)에서 flag 지정 0건으로 관찰
 - 실제 PayPal Sandbox 앱 DB hang, SIGTERM 정상 종료, 3 broker Kafka 관찰: [EXP-237](../03-experiments/EXP-237-db-partition-sigterm-kafka.md), 위 장애 matrix 표의 관찰 행이 범위 전부
