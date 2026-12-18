@@ -320,23 +320,23 @@ atlas:
       poll-interval: ${ATLAS_REFUND_PREPARATION_POLL_INTERVAL:PT1S}
       batch-size: ${ATLAS_REFUND_PREPARATION_BATCH_SIZE:50}
     result-event:
-      # P2 rollout switch. true면 자동 반영 경로가 동기 reconcile을 생략하고 payment outbox 결과 event consumer에 맡긴다.
-      # payment outbox write, relay, consumer를 함께 켠 환경에서만 사용한다.
-      async-delivery: ${ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY:false}
+      # 기본 경로(ADR-0219, EXP-234). 자동 반영은 동기 reconcile을 생략하고 payment outbox 결과 event consumer에 맡긴다.
+      # payment outbox write, relay, consumer를 함께 켠 환경에서만 끈다.
+      async-delivery: ${ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY:true}
     outbox:
-      # P2 rollout switch. true면 환불 provider 실행을 outbox와 Kafka event로 분리한다.
-      enabled: ${ATLAS_REFUND_OUTBOX_ENABLED:false}
+      # 기본 경로. 환불 provider 실행을 outbox와 Kafka event로 분리한다.
+      enabled: ${ATLAS_REFUND_OUTBOX_ENABLED:true}
       bootstrap-servers: ${ATLAS_REFUND_OUTBOX_BOOTSTRAP_SERVERS:localhost:9092}
       topic: ${ATLAS_REFUND_OUTBOX_TOPIC:atlas.refund.events}
       relay:
-        enabled: ${ATLAS_REFUND_OUTBOX_RELAY_ENABLED:false}
+        enabled: ${ATLAS_REFUND_OUTBOX_RELAY_ENABLED:true}
         batch-size: ${ATLAS_REFUND_OUTBOX_RELAY_BATCH_SIZE:100}
         lease-duration: ${ATLAS_REFUND_OUTBOX_RELAY_LEASE_DURATION:PT30S}
         retry-base: ${ATLAS_REFUND_OUTBOX_RELAY_RETRY_BASE:PT1S}
         send-timeout: ${ATLAS_REFUND_OUTBOX_RELAY_SEND_TIMEOUT:PT10S}
         poll-interval: ${ATLAS_REFUND_OUTBOX_RELAY_POLL_INTERVAL:PT0.1S}
       consumer:
-        enabled: ${ATLAS_REFUND_OUTBOX_CONSUMER_ENABLED:false}
+        enabled: ${ATLAS_REFUND_OUTBOX_CONSUMER_ENABLED:true}
         group: ${ATLAS_REFUND_OUTBOX_CONSUMER_GROUP:atlas-refund-payment-event-consumer}
         inbox-lease: ${ATLAS_REFUND_OUTBOX_CONSUMER_INBOX_LEASE:PT2M}
         concurrency: ${ATLAS_REFUND_OUTBOX_CONSUMER_CONCURRENCY:1}
@@ -383,19 +383,19 @@ atlas:
         llm-review-enabled: ${ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED:false}
   payment:
     outbox:
-      # P2 rollout switch. true면 환불 결과를 payment outbox와 Kafka event로 주문에 전달한다.
-      enabled: ${ATLAS_PAYMENT_OUTBOX_ENABLED:false}
+      # 기본 경로. 환불 결과를 payment outbox와 Kafka event로 주문에 전달한다.
+      enabled: ${ATLAS_PAYMENT_OUTBOX_ENABLED:true}
       bootstrap-servers: ${ATLAS_PAYMENT_OUTBOX_BOOTSTRAP_SERVERS:localhost:9092}
       topic: ${ATLAS_PAYMENT_OUTBOX_TOPIC:atlas.payment.events}
       relay:
-        enabled: ${ATLAS_PAYMENT_OUTBOX_RELAY_ENABLED:false}
+        enabled: ${ATLAS_PAYMENT_OUTBOX_RELAY_ENABLED:true}
         batch-size: ${ATLAS_PAYMENT_OUTBOX_RELAY_BATCH_SIZE:100}
         lease-duration: ${ATLAS_PAYMENT_OUTBOX_RELAY_LEASE_DURATION:PT30S}
         retry-base: ${ATLAS_PAYMENT_OUTBOX_RELAY_RETRY_BASE:PT1S}
         send-timeout: ${ATLAS_PAYMENT_OUTBOX_RELAY_SEND_TIMEOUT:PT10S}
         poll-interval: ${ATLAS_PAYMENT_OUTBOX_RELAY_POLL_INTERVAL:PT0.1S}
       consumer:
-        enabled: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_ENABLED:false}
+        enabled: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_ENABLED:true}
         group: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_GROUP:atlas-order-refund-result-consumer}
         inbox-lease: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_INBOX_LEASE:PT2M}
         concurrency: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_CONCURRENCY:1}

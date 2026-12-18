@@ -212,13 +212,14 @@
 | [EXP-237-db-partition-sigterm-kafka.md](EXP-237-db-partition-sigterm-kafka.md) | - | 3 worker(순차), 환불 4건·5건 동시 요청 | dbpartition 약 3분(단절 20초 2회), sigterm 약 2~3분(정상 종료 2회), kafka 3 broker 약 3분(broker stop 20초 1회) | 시나리오마다 주문 6건과 환불 4건; kafka 3 broker는 주문 20건과 환불 10건; SKU 1개, 단가 1,000원 | S0/P0 | yes | 단일 호스트, 시나리오별 run 1회, dbpartition과 kafka3는 호스트 load1 오염 구간 포함, broker 1개 stop만 관찰, SIGTERM 30초 초과 종료 제외 |
 | [EXP-238-campaign-flagoff-and-dup-event.md](EXP-238-campaign-flagoff-and-dup-event.md) | - | campaign 주문 3 worker(구매자 3명), 중복 시험 producer 1개 | campaign 주문과 환불 약 31s, 중복 시험 class당 약 8s | campaign 주문 6건과 환불 2건; 중복 시험 record 2개 | S0/P0 | yes | 단일 호스트, flag false run 1회, campaign run은 호스트 load1 오염(시간 값 맥락용), 중복 시험은 producer와 publisher 계층만 확인, LOAD_SHED는 EXP-234 인용 |
 | [EXP-239-redeploy-kill-and-readmodel-rollback.md](EXP-239-redeploy-kill-and-readmodel-rollback.md) | - | 재배포 1 worker(순차), rollback 상품 쓰기 12건 순차 | 재배포 kill 약 1분 40초, read model rollback 약 1분 40초 | 주문 2건과 환불 1건; 상품 12건과 추가 1건; SKU 1개, 단가 1,000원 | S0/P0 | yes | 단일 호스트, 시나리오별 run 1회, 재배포 kill은 기동 1.5초 1곳(clean window, run 중 시간 표본 0건), 원본 앱 flag 기본값 false 시작, 검색 정확도와 순위 품질 비교 0건 |
+| [EXP-240-default-event-path-and-last-faults.md](EXP-240-default-event-path-and-last-faults.md) | - | 기본 경로 2 worker, Kafka 장애 2 worker, 주문 단위 결제 2 worker와 추가 계정 2명 | 기본 경로 약 1분 30초, Kafka 장애 각 약 3분(broker stop 20초 1회), 주문 단위 결제 약 1분 | 기본 경로 주문 4건과 환불 2건; Kafka 장애 주문 6건과 환불 4건; 주문 단위 결제 주문 2건, 환불 1건, 취소 1건, 만료 1건; V41 원장 항목 2건과 투영 1행 | S0/P0 | yes | 단일 호스트, 시나리오별 run 1회, 모든 run 호스트 load1 오염 구간, broker 2개 정지 run payment topic 중복 record 2건과 inbox duplicate 2건, campaign 취소와 만료는 결제 전 RESERVED 주문만, 만료는 만료 시각 이동, V41 재기동 Flyway 검증 오류 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 204 |
-| rate 미기록 | 104 |
+| 실험 파일 | 205 |
+| rate 미기록 | 105 |
 | VU/thread 미기록 | 79 |
 | 가정/공식 절 미기재 | 0 |
 | rate는 있으나 VU 미기재 | 0 |

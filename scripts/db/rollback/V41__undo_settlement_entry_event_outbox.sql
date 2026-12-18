@@ -4,7 +4,8 @@
 --   psql -v ON_ERROR_STOP=1 -1 -f scripts/db/rollback/V41__undo_settlement_entry_event_outbox.sql
 --
 -- relay(atlas.settlement.entry-event-relay.enabled)를 먼저 끈 뒤 실행한다. 투영 DB는 원장에서 다시 만들 수 있는 파생
--- 데이터라 이 스크립트가 건드리지 않는다. 마지막 줄은 같은 이미지가 다시 V41를 적용하게 한다.
+-- 데이터라 이 스크립트가 건드리지 않는다. 마지막 줄은 같은 이미지가 다시 V41를 적용하게 하지만,
+-- V42 이후 migration이 적용된 DB에서는 `spring.flyway.out-of-order=true`가 없으면 기동 검증이 실패한다(EXP-240).
 
 DROP TRIGGER IF EXISTS settlement_entry_event_capture ON settlement_entry;
 DROP FUNCTION IF EXISTS record_settlement_entry_event();

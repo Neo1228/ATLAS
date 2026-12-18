@@ -14,8 +14,8 @@
 
 | 순서 | 경계 | flag(기본값) | rollback |
 |---|---|---|---|
-| 1 | 환불 command outbox | `ATLAS_REFUND_OUTBOX_ENABLED`(false), relay와 consumer flag | flag false |
-| 2 | 환불 결과 event | `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`(false) | flag false |
+| 1 | 환불 command outbox | `ATLAS_REFUND_OUTBOX_ENABLED`(true), relay와 consumer flag(기본 true), 기본 경로 | flag false로 동기 경로 전환 |
+| 2 | 환불 결과 event | `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`(true), 기본 경로 | flag false로 동기 reconcile 전환 |
 | 3 | 환불 준비 분리 | 삭제된 `ATLAS_REFUND_PREPARATION_ENABLED`, `ATLAS_REFUND_PREPARATION_WORKER_ENABLED`, 기본 경로 | 이전 release로 되돌림, [ADR-0213](adr/ADR-0213-refund-preparation-transaction-split.md) |
 | 4 | checkout, order, refund process manager | 삭제된 `ATLAS_CHECKOUT_PAYMENT_PROCESS_ENABLED` 등 3종, 기본 경로 | 이전 release로 되돌림, [ADR-0218](adr/ADR-0218-process-manager-cutover-gate-result.md) |
 | 5 | SKU 재고 pool outbox | 삭제된 `ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_ENABLED`와 worker flag, 기본 경로 | 이전 release 배포, 미처리 outbox 행은 worker가 소진 |
@@ -59,10 +59,10 @@
 | 주문 단위 결제(campaign ticket) flag false 경로 | [EXP-238](../03-experiments/EXP-238-campaign-flagoff-and-dup-event.md) `flagoff-campaign1` | 관찰, `b2525611` jar와 세 flag false, 새 DB, campaign 주문 6건과 환불 2건 수렴, 세 process 표 0행, Sandbox capture와 환불 중복 0, 검증 9/9 통과(호스트 load1 오염 구간이라 시간 값은 맥락용) |
 | 환불 command outbox와 환불 결과 event outbox(Kafka 단일 broker) | EXP-234 `kafka1`, `kafka2`, [EXP-238](../03-experiments/EXP-238-campaign-flagoff-and-dup-event.md) | 관찰, 환불 10건 Sandbox 중복 0, 두 outbox 10행 `DONE`, DLQ 0, consumer lag 0, 대사 finding 0, payment topic 중복 발행 1건을 consumer inbox가 흡수. 중복 원인은 이미 idempotent producer에서 전송 시한 만료 뒤 relay 재발행(at-least-once), 재현 시험 통과 |
 | Kafka broker `docker pause` 15초 중 환불(provider 호출 claim 직후) | EXP-234 `kafka1`, `kafka2` | 관찰, 장애 wave 환불 5건씩 재시도 없이 수렴, 수렴은 unpause 뒤 0.3~9.6초, 중복 환불 0. broker kill, 네트워크 단절, consumer 중지는 실행 0건, 다중 broker는 EXP-237 `kafka3` 참고 |
-| 주문 단위 결제 경로의 `order_payment_process`(campaign ticket 주문) | EXP-234 `orderpay1` | 관찰, 주문 6건 capture 중복 0, process 6행 `DONE`, 주문 기준 환불 2건 수렴, 취소와 만료 경로는 실행 0건 |
+| 주문 단위 결제 경로의 `order_payment_process`(campaign ticket 주문) | EXP-234 `orderpay1` | 관찰, 주문 6건 capture 중복 0, process 6행 `DONE`, 주문 기준 환불 2건 수렴, [EXP-240](../03-experiments/EXP-240-default-event-path-and-last-faults.md) `orderpay-control`에서 취소와 만료 수렴, capture와 refund 0건 |
 | 결제 제출 포화(worker 3~24, 단계 20초) | EXP-234 `saturation1`~`saturation4`, [EXP-238](../03-experiments/EXP-238-campaign-flagoff-and-dup-event.md) | 관찰, 기본 설정은 worker 4까지 오류 0이고 6에서 `LOAD_SHED` 503 시작, 거절을 끈 구성은 24 worker까지 429와 5xx 0, 처리량은 앱 단독 용량 아님. 원인은 CRITICAL 상한 8과 0.5초 latency target이 약 1.1초 Sandbox create-order보다 짧은 것, 설정 변경 0건 |
 | 검색 read model의 별도 JVM과 PostgreSQL 정지와 시작 | [EXP-235](../03-experiments/EXP-235-readmodel-separation-and-network-partition.md) | 관찰, 쓰기 흐름 도중 `kill -9`와 DB 정지 뒤 유실 0과 중복 0 수렴, 정지 동안 원본 쓰기 555건과 실제 checkout 성공, 시간 값은 호스트 오염 구간 포함이라 맥락용 |
-| 정산 조회 투영의 별도 JVM과 PostgreSQL 정지와 시작 | EXP-235 | 관찰, 원장 항목 8,508개와 판매자 24명 잔액 일치, `drift` 0, 트리거 `DISABLE` 뒤 이벤트와 투영 불변 |
+| 정산 조회 투영의 별도 JVM과 PostgreSQL 정지와 시작 | EXP-235 | 관찰, 원장 항목 8,508개와 판매자 24명 잔액 일치, `drift` 0, 트리거 `DISABLE` 뒤 이벤트와 투영 불변, [EXP-240](../03-experiments/EXP-240-default-event-path-and-last-faults.md) `v41-rollback`에서 V41 rollback SQL exit 0, 투영 불변, 같은 jar 재기동은 Flyway `outOfOrder` 오류 |
 | location B 네트워크 단절(hang, 거절, 응답 지연) 중 취소와 승인 뒤 claim과 환불 | EXP-235 | 관찰, 단절 동안 종결 0건과 `attempts=0`, 해제 뒤 수렴, PayPal capture와 환불 1건, hang과 거절은 응답 시간만 다름 |
 | 앱 PostgreSQL 네트워크 hang 20초 중 capture와 환불 | [EXP-237](../03-experiments/EXP-237-db-partition-sigterm-kafka.md) `dbpartition1` | 관찰, Hikari 대기와 503 뒤 같은 key 재전송과 복구 worker로 수렴, Sandbox capture와 환불 중복 0, process와 outbox 정체 행 0, Hikari pending 최대 12, 시간 값은 호스트 오염 run이라 맥락용 |
 | capture와 환불 진행 중 앱 JVM SIGTERM 정상 종료와 재기동 | EXP-237 `sigterm1` | 관찰, in-flight 요청 HTTP 200 완료 뒤 2.8~4.3초 정상 종료, 8.9~9.8초 재기동 healthy, 중복과 정체 행 0 |
@@ -93,6 +93,6 @@
 - 이 문서의 범위는 절차 정본, 경계별 cutover 실행 완료 주장 0건
 - 실제 PayPal Sandbox 부하와 장애 관찰: [EXP-233](../03-experiments/EXP-233-real-paypal-load-and-fault.md), 위 장애 matrix 표의 관찰 행이 범위 전부
 - 실제 PayPal Sandbox 부하와 Kafka 경로, 주문 단위 결제, flag false 경로 관찰: [EXP-234](../03-experiments/EXP-234-kafka-order-path-saturation.md), 위 장애 matrix 표의 관찰 행이 범위 전부
-- 실행 0건 항목(broker 2개 정지와 controller 정지, campaign 주문 취소와 만료) 잔존 기간 #1364 완료 처리 금지
-- 환불 Kafka 경로 flag 3종(`ATLAS_REFUND_OUTBOX_ENABLED`, `ATLAS_PAYMENT_OUTBOX_ENABLED`, `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`) 기본 false 잔존, 이벤트 기본 경로 전환 판단 전까지 #1364 완료 처리 금지
+- 실행 0건 항목 0건, campaign 주문 취소와 만료는 만료 시각을 앞당긴 fixture라 자연 10분 대기 실행 0건, 정산 V41 rollback 뒤 같은 jar 재기동은 Flyway `outOfOrder` 설정이 없으면 기동 검증 실패
+- 환불 Kafka 경로 flag 3종(`ATLAS_REFUND_OUTBOX_ENABLED`, `ATLAS_PAYMENT_OUTBOX_ENABLED`, `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`)은 기본 true로 전환, [EXP-240](../03-experiments/EXP-240-default-event-path-and-last-faults.md)에서 flag 지정 0건으로 관찰
 - 실제 PayPal Sandbox 앱 DB hang, SIGTERM 정상 종료, 3 broker Kafka 관찰: [EXP-237](../03-experiments/EXP-237-db-partition-sigterm-kafka.md), 위 장애 matrix 표의 관찰 행이 범위 전부
