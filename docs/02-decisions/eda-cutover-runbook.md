@@ -70,6 +70,7 @@
 | flag 끔 rollback | N/A | [ADR-0218](adr/ADR-0218-process-manager-cutover-gate-result.md)로 flag 삭제, rollback은 이전 release 재배포(위 `redeploy2` 관찰) |
 | 검색 read model flag false rollback | [EXP-239](../03-experiments/EXP-239-redeploy-kill-and-readmodel-rollback.md) `readmodel-rollback1` | 관찰, role JVM과 전용 DB 정지, 같은 jar와 flag false 재기동, 원본 `GET /api/products/search` 200으로 상품 12건 일치, read model 경로 404, 상품 쓰기와 outbox 발행 정상, 트리거 상태 불변 |
 | rollback 또는 재배포 도중 재시작 | [EXP-239](../03-experiments/EXP-239-redeploy-kill-and-readmodel-rollback.md) `redeploy-kill1` | 관찰, 이전 release(`b2525611`) jar 기동 1,573 ms에 kill -9 뒤 재기동, Flyway는 version 87을 경고만 남기고 수용, 주문 2건과 환불 1건 수렴, Sandbox와 DB 중복 0, 정체와 FAILED 행 0 |
+| V41 rollback 뒤 같은 jar와 이전 release jar 재기동 | [EXP-241](../03-experiments/EXP-241-flyway-rollback-reapply.md) | 관찰, 6개 rollback 스크립트 재적용 시험 통과, 이전 release `b2525611`은 `SPRING_FLYWAY_OUT_OF_ORDER=true`로 V41을 재적용하고 readiness UP |
 
 ## cutover gate 실행 결과
 

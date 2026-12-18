@@ -31,7 +31,7 @@ class FlywayRollbackReapplyIntegrationTest {
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.createEmpty();
 
     @Test
-    void rolledBackMigrationIsReappliedOnSameApplicationSettings() throws Exception {
+    void everyRollbackScriptIsReappliedOnSameApplicationSettings() throws Exception {
         assertThat(applicationOutOfOrder()).as("spring.flyway.out-of-order").isTrue();
         DataSource dataSource = new DriverManagerDataSource(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
@@ -43,22 +43,35 @@ class FlywayRollbackReapplyIntegrationTest {
                 .load();
         flyway.migrate();
 
-        try (Connection connection = dataSource.getConnection()) {
-            ScriptUtils.executeSqlScript(connection,
-                    new FileSystemResource(Path.of("../scripts/db/rollback/V41__undo_settlement_entry_event_outbox.sql")));
+        List<String> versions = List.of("7", "10", "11", "39", "40", "41");
+        for (String version : versions) {
+            Path script = rollbackScript(version);
+            try (Connection connection = dataSource.getConnection()) {
+                ScriptUtils.executeSqlScript(connection, new FileSystemResource(script));
+            }
         }
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-        assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE version = '41'", Integer.class)).isZero();
+        assertThat(jdbc.queryForList(
+                "SELECT version FROM flyway_schema_history WHERE version IN ('7','10','11','39','40','41')", String.class))
+                .isEmpty();
         assertThat(jdbc.queryForObject("SELECT to_regclass('settlement_entry_event') IS NULL", Boolean.class))
                 .isTrue();
 
         flyway.migrate();
 
-        assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE version = '41' AND success", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForList(
+                "SELECT version FROM flyway_schema_history WHERE success AND version IN ('7','10','11','39','40','41') ORDER BY installed_rank",
+                String.class)).containsExactlyElementsOf(versions);
         assertThat(jdbc.queryForObject("SELECT to_regclass('settlement_entry_event') IS NOT NULL", Boolean.class))
                 .isTrue();
+    }
+
+    private static Path rollbackScript(String version) throws Exception {
+        try (var paths = Files.list(Path.of("../scripts/db/rollback"))) {
+            return paths.filter(path -> path.getFileName().toString().startsWith("V" + version + "__undo_"))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("V" + version + " rollback 스크립트가 없다"));
+        }
     }
 
     private static boolean applicationOutOfOrder() throws Exception {
