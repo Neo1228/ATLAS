@@ -93,6 +93,6 @@
 - 이 문서의 범위는 절차 정본, 경계별 cutover 실행 완료 주장 0건
 - 실제 PayPal Sandbox 부하와 장애 관찰: [EXP-233](../03-experiments/EXP-233-real-paypal-load-and-fault.md), 위 장애 matrix 표의 관찰 행이 범위 전부
 - 실제 PayPal Sandbox 부하와 Kafka 경로, 주문 단위 결제, flag false 경로 관찰: [EXP-234](../03-experiments/EXP-234-kafka-order-path-saturation.md), 위 장애 matrix 표의 관찰 행이 범위 전부
-- 실행 0건 항목 0건, campaign 주문 취소와 만료는 만료 시각을 앞당긴 fixture라 자연 10분 대기 실행 0건, 정산 V41 rollback 뒤 같은 jar 재기동은 Flyway `outOfOrder` 설정이 없으면 기동 검증 실패
+- 실행 0건 항목 0건, campaign 주문 취소와 만료는 만료 시각을 앞당긴 fixture라 자연 10분 대기 실행 0건, 정산 V41 rollback 뒤 같은 jar 재기동은 `spring.flyway.out-of-order=true` 기본 설정으로 V41 재적용([EXP-241](../03-experiments/EXP-241-flyway-rollback-reapply.md))
 - 환불 Kafka 경로 flag 3종(`ATLAS_REFUND_OUTBOX_ENABLED`, `ATLAS_PAYMENT_OUTBOX_ENABLED`, `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`)은 기본 true로 전환, [EXP-240](../03-experiments/EXP-240-default-event-path-and-last-faults.md)에서 flag 지정 0건으로 관찰
 - 실제 PayPal Sandbox 앱 DB hang, SIGTERM 정상 종료, 3 broker Kafka 관찰: [EXP-237](../03-experiments/EXP-237-db-partition-sigterm-kafka.md), 위 장애 matrix 표의 관찰 행이 범위 전부
