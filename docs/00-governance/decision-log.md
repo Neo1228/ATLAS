@@ -331,6 +331,7 @@
 | D-319 | ✓ 확정 | 10만 원장 항목 rollback 보존과 기본 경로 반복 관찰 | [EXP-243](../03-experiments/EXP-243-rollback-volume-and-path-repeat.md) |
 | D-320 | ✓ 확정 | 100만 원장 항목 rollback과 Kafka broker kill -9 관찰 | [EXP-244](../03-experiments/EXP-244-kafka-kill-and-million-rows.md) |
 | D-321 | ✓ 확정 | Kafka 활성 controller와 broker 2대 kill -9 관찰 | [EXP-245](../03-experiments/EXP-245-kafka-controller-and-two-broker-kill.md) |
+| D-322 | ✓ 확정 | Kafka broker 1대 네트워크 격리 관찰 | [EXP-246](../03-experiments/EXP-246-kafka-network-isolation.md) |
 
 <!-- markdownlint-disable MD033 -->
 
