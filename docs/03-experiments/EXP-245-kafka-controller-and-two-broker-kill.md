@@ -31,5 +31,5 @@
 
 - controller kill run은 최대 load1 14.94로 실행 중 clean window 기준 8 초과, 시간 값은 맥락용. 시작 load1 5.41은 기준 이내
 - broker 2대 kill은 시나리오별 1회, 정지 시간 20초 1조건
-- broker 3대 모두 정지, 디스크 정지, broker 간 네트워크 단절은 실행 0건
+- broker 3대 모두 정지와 디스크 정지는 실행 0건, broker 1대 네트워크 격리는 [EXP-246](EXP-246-kafka-network-isolation.md)에서 관찰
 - controller kill run의 payment topic event-id 중복 record 1건은 inbox 흡수 확인만 했고, relay가 같은 eventId를 다시 발행한 경로 분리는 실행 0건

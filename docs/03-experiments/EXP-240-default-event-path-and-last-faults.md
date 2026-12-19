@@ -195,7 +195,7 @@
 - 호스트 오염: 모든 run의 시작 load1이 `default-path` 20.77, `kafka-stop2b` 24.51(최대 30.44), `kafka-controller2` 26.00(최대 27.25), `orderpay-control` 33.07로 기준 8 초과. 시간 값은 맥락용이고 중복 0, 수렴, 유실 0, 예약 해제 같은 건수와 상태는 시간 값과 무관
 - 기본 경로는 주문 4건과 환불 2건, 주문 단위 결제는 주문 2건과 환불 1건의 소규모 표본. 기본값 전환 뒤 전체 회귀와 대규모 부하는 이 실험 범위 밖
 - 기본 경로 실행은 `KAFKA_DEFAULT_FLAGS=1`로 broker와 topic을 먼저 만들고 앱에는 flag와 bootstrap 환경 변수 입력 0건, 하네스 `start-app.sh`는 자체 `env -i` 목록에 outbox, async flag를 넣지 않고 `application.yml` 기본값 true를 사용, 앱 환경 변수 전체 목록을 별도 덤프한 기록은 0건이고 하네스 출력 줄로 확인
-- Kafka 장애는 `docker stop -t 0`과 `docker start`로 관찰, broker `kill -9`는 [EXP-244](EXP-244-kafka-kill-and-million-rows.md)에서 추가. broker 간 네트워크 단절, 디스크 정지, 정지 시간 연장은 실행 0건
+- Kafka 장애는 `docker stop -t 0`과 `docker start`로 관찰, broker `kill -9`는 [EXP-244](EXP-244-kafka-kill-and-million-rows.md)에서 추가. broker 1대 네트워크 격리는 [EXP-246](EXP-246-kafka-network-isolation.md)에서 관찰, 디스크 정지와 정지 시간 연장은 실행 0건
 - broker 2개 정지 run에서 payment 결과 topic 같은 event-id 중복 record 2건(record 3개)과 consumer inbox duplicate outcome 2건이 발생, 토픽 record 수준 중복 0 주장 0건이고, Sandbox와 DB, inbox 적용 결과 기준 Business 중복 0, 어떤 재시도 경로가 중복 발행을 만들었는지 분리 시험 0건
 - broker 2개 정지 run의 controller quorum 상실은 `kafka2`와 `kafka3` 정지 1회 관찰, broker `kill -9`의 controller 1대와 broker 2대 정지는 [EXP-245](EXP-245-kafka-controller-and-two-broker-kill.md)에서 추가, 정지 시간이 길어져 lease가 만료되거나 broker가 DLQ로 넘어가는 경우는 실행 0건
 - 두 Kafka 장애 run 모두 outbox `attempts` 열은 최대 1이고 2 이상 행 0. 재시도 횟수가 이 열에 남지 않는 구조라 relay 실패 횟수는 앱 로그의 relay 실패 WARN 1줄과 producer 재시도 줄(2개 정지 8, controller 정지 1)로만 확인
