@@ -329,6 +329,7 @@
 | D-317 | ✓ 확정 | `spring.flyway.out-of-order=true` 기본 설정과 rollback 뒤 같은 jar 재적용 회귀 시험 | [EXP-241](../03-experiments/EXP-241-flyway-rollback-reapply.md) |
 | D-318 | ✓ 확정 | rollback 뒤 시드 데이터 보존, 이전 release jar 주문과 환불, 자연 10분 만료 관찰 | [EXP-242](../03-experiments/EXP-242-rollback-data-oldjar-and-natural-expiry.md) |
 | D-319 | ✓ 확정 | 10만 원장 항목 rollback 보존과 기본 경로 반복 관찰 | [EXP-243](../03-experiments/EXP-243-rollback-volume-and-path-repeat.md) |
+| D-320 | ✓ 확정 | 100만 원장 항목 rollback과 Kafka broker kill -9 관찰 | [EXP-244](../03-experiments/EXP-244-kafka-kill-and-million-rows.md) |
 
 <!-- markdownlint-disable MD033 -->
 
