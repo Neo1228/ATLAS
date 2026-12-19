@@ -13,7 +13,7 @@
 #                환불 topic 4개(DLQ 포함)를 만들고 broker 컨테이너 이름을 KAFKA_CONTAINER 로 load-flow.mjs 에 넘긴다. PHASES 에 kafka 를 쓴다.
 #   KAFKA_BROKERS=3  KAFKA=1 과 함께 KRaft broker 3개(compose profile kafka3, 복제 계수 3, min.insync.replicas 2)를 쓴다(EXP-237).
 #                호스트 포트는 KAFKA_PORT, KAFKA_PORT+1, KAFKA_PORT+2 이다. 장애 wave 에서 KAFKA_STOP_COUNT(기본 1)개 컨테이너를 stop/start 하고,
-#                KAFKA_STOP_CONTROLLER=1 이면 실행 전 조회한 활성 controller broker 를 정지 집합에 먼저 넣는다. 남는 컨테이너를 KAFKA_ADMIN_CONTAINER 로 넘긴다(EXP-240).
+#                KAFKA_STOP_CONTROLLER=1 이면 실행 전 조회한 활성 controller broker 를 정지 집합에 먼저 넣는다. KAFKA_KILL=1 이면 stop 대신 kill -9 로 정지한다. 남는 컨테이너를 KAFKA_ADMIN_CONTAINER 로 넘긴다(EXP-240).
 #   KAFKA_DEFAULT_FLAGS=1  KAFKA=1 과 함께 broker 와 topic 만 준비하고 outbox, async, scanner 환경 변수를 앱에 넣지 않는다(기본값 경로 검증, EXP-240).
 #                앱 기본 bootstrap(localhost:9092)과 맞도록 KAFKA_PORT=9092 와 KAFKA_BROKERS=1 이 필요하다.
 #   PHASES 에 dbpartition 이 있으면 toxiproxy(profile dbpartition)를 띄우고 앱 DB 주소를 proxy 호스트 포트(TOXI_DB_PORT)로 보낸다(EXP-237).
@@ -171,6 +171,7 @@ chmod 644 "$PROMETHEUS_CONFIG"
 profile_args=()
 if [[ ${EVIDENCE:-} == 1 ]]; then profile_args+=(--profile evidence); fi
 if [[ ${KAFKA:-} == 1 ]]; then
+    [[ ${KAFKA_KILL:-0} == 1 && $KAFKA_BROKERS != 3 ]] && fail 'KAFKA_KILL=1 은 KAFKA_BROKERS=3 이 필요하다.'
     if [[ $KAFKA_BROKERS == 3 ]]; then profile_args+=(--profile kafka3); else profile_args+=(--profile kafka); fi
 fi
 if [[ ${PHASES:-load} == *dbpartition* ]]; then profile_args+=(--profile dbpartition); fi
@@ -192,6 +193,7 @@ if [[ ${PHASES:-load} == *dbpartition* ]]; then
 fi
 kafka_env=''
 if [[ ${KAFKA:-} == 1 ]]; then
+    [[ ${KAFKA_KILL:-0} == 1 && $KAFKA_BROKERS != 3 ]] && fail 'KAFKA_KILL=1 은 KAFKA_BROKERS=3 이 필요하다.'
     if [[ $KAFKA_BROKERS == 3 ]]; then
         kafka_container=$("${compose[@]}" --profile kafka3 ps -q kafka1)
         kafka2_id=$("${compose[@]}" --profile kafka3 ps -q kafka2)

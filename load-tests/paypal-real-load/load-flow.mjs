@@ -52,6 +52,7 @@ const KAFKA_STOP_CONTAINER = process.env.KAFKA_STOP_CONTAINER || '';
 const KAFKA_STOP_CONTAINERS = (process.env.KAFKA_STOP_CONTAINERS || KAFKA_STOP_CONTAINER).split(',').map((s) => s.trim()).filter(Boolean);
 const KAFKA_ADMIN_CONTAINER = process.env.KAFKA_ADMIN_CONTAINER || KAFKA_CONTAINER;
 const KAFKA_STOP_CONTROLLER = process.env.KAFKA_STOP_CONTROLLER === '1';
+const KAFKA_KILL = process.env.KAFKA_KILL === '1';
 const KAFKA_ACTIVE_CONTROLLER_NODE = process.env.KAFKA_ACTIVE_CONTROLLER_NODE ? Number(process.env.KAFKA_ACTIVE_CONTROLLER_NODE) : null;
 const DB_PARTITION_SECONDS = Number(process.env.DB_PARTITION_SECONDS || 20);
 const TOXI_API_URL = process.env.TOXI_API_URL || '';
@@ -919,9 +920,9 @@ async function phaseKafka() {
   const pausedAtMs = Date.now();
   const stopMode = KAFKA_STOP_CONTAINERS.length > 0;
   const faultContainers = stopMode ? KAFKA_STOP_CONTAINERS : [KAFKA_CONTAINER];
-  if (stopMode) for (const c of faultContainers) execFileSync('docker', ['stop', '-t', '0', c], { stdio: 'ignore' });
+  if (stopMode) for (const c of faultContainers) execFileSync('docker', [KAFKA_KILL ? 'kill' : 'stop', ...(KAFKA_KILL ? [] : ['-t', '0']), c], { stdio: 'ignore' });
   else pauseKafka();
-  event(stopMode ? 'fault:broker-stopped' : 'fault:broker-paused', { trigger, claims, waitedMs: pausedAtMs - t0, stopCount: stopMode ? faultContainers.length : 0,
+  event(stopMode ? (KAFKA_KILL ? 'fault:broker-killed' : 'fault:broker-stopped') : 'fault:broker-paused', { trigger, claims, waitedMs: pausedAtMs - t0, stopCount: stopMode ? faultContainers.length : 0,
     controllerStopped: stopMode && KAFKA_STOP_CONTROLLER, activeControllerNode: KAFKA_ACTIVE_CONTROLLER_NODE,
     refundOutbox: { pending: outPending, published: outPublished, done: outDone }, resultOutboxRows: resultRows, refundsAlreadyCompleted: ordersCompleted });
   await sleep(KAFKA_PAUSE_SECONDS * 1000);
@@ -1025,7 +1026,7 @@ async function phaseKafka() {
   writeFileSync(`${RESULTS_DIR}/kafka-orders.json`, JSON.stringify(recs.map(publicRec), null, 1), { mode: 0o600 });
   writeFileSync(`${RESULTS_DIR}/kafka-backlog-samples.json`, JSON.stringify(sampler.samples), { mode: 0o600 });
   return {
-    phase: 'kafka', params: { KAFKA_ORDERS, KAFKA_REFUNDS, KAFKA_PAUSE_SECONDS, CONCURRENCY, CONVERGE_MS, brokerFault: stopMode ? 'stop' : 'pause',
+    phase: 'kafka', params: { KAFKA_ORDERS, KAFKA_REFUNDS, KAFKA_PAUSE_SECONDS, CONCURRENCY, CONVERGE_MS, brokerFault: stopMode ? (KAFKA_KILL ? 'kill' : 'stop') : 'pause',
       stopCount: stopMode ? faultContainers.length : 0, controllerStopped: stopMode && KAFKA_STOP_CONTROLLER, activeControllerNode: KAFKA_ACTIVE_CONTROLLER_NODE }, events, ordersWallSeconds,
     orders: summarizeOrders(recs), control: summarizeRefunds(controlTargets), fault: summarizeRefunds(faultTargets),
     faultDetail: faultTargets.map((r) => ({ n: r.n, firstApiHttp: r.refundFirstStatus ?? 'none', firstApiMs: r.refundFirstApiMs, error: r.refundError, convergedWithoutRetry: r.refundConvergedWithoutRetry,

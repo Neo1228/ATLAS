@@ -99,12 +99,13 @@ class FlywayRollbackReapplyIntegrationTest {
         jdbc.update("INSERT INTO seller (seller_id) VALUES (?) ON CONFLICT DO NOTHING", VOLUME_SELLER_ID);
         jdbc.execute("ALTER TABLE settlement_journal DISABLE TRIGGER USER");
         jdbc.execute("ALTER TABLE settlement_entry DISABLE TRIGGER USER");
+        long journals = Long.parseLong(System.getenv().getOrDefault("ATLAS_ROLLBACK_JOURNALS", "50000"));
         jdbc.update("""
                 INSERT INTO settlement_journal (journal_id, source_order_id, source_attempt_id, seller_id, currency,
                     gross_amount_won, recorded_at)
                 SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), ?, 'KRW', 1000, now()
-                FROM generate_series(1, 50000)
-                """, VOLUME_SELLER_ID);
+                FROM generate_series(1, ?)
+                """, VOLUME_SELLER_ID, journals);
         jdbc.update("""
                 INSERT INTO settlement_entry (journal_id, account_code, entry_side, amount_won, recorded_at, seller_id)
                 SELECT journal_id, 'PSP_CLEARING', 'DEBIT', 1000, recorded_at, seller_id
@@ -116,7 +117,7 @@ class FlywayRollbackReapplyIntegrationTest {
         jdbc.execute("ALTER TABLE settlement_journal ENABLE TRIGGER USER");
         jdbc.execute("ALTER TABLE settlement_entry ENABLE TRIGGER USER");
         long entriesAfterSeed = jdbc.queryForObject("SELECT count(*) FROM settlement_entry", Long.class);
-        assertThat(entriesAfterSeed).isEqualTo(entriesBefore + 100_000L);
+        assertThat(entriesAfterSeed).isEqualTo(entriesBefore + journals * 2);
 
         for (String version : List.of("7", "10", "11", "39", "40", "41")) {
             try (Connection connection = dataSource.getConnection()) {

@@ -66,6 +66,7 @@
 | location B 네트워크 단절(hang, 거절, 응답 지연) 중 취소와 승인 뒤 claim과 환불 | EXP-235 | 관찰, 단절 동안 종결 0건과 `attempts=0`, 해제 뒤 수렴, PayPal capture와 환불 1건, hang과 거절은 응답 시간만 다름 |
 | 앱 PostgreSQL 네트워크 hang 20초 중 capture와 환불 | [EXP-237](../03-experiments/EXP-237-db-partition-sigterm-kafka.md) `dbpartition1` | 관찰, Hikari 대기와 503 뒤 같은 key 재전송과 복구 worker로 수렴, Sandbox capture와 환불 중복 0, process와 outbox 정체 행 0, Hikari pending 최대 12, 시간 값은 호스트 오염 run이라 맥락용 |
 | capture와 환불 진행 중 앱 JVM SIGTERM 정상 종료와 재기동 | EXP-237 `sigterm1` | 관찰, in-flight 요청 HTTP 200 완료 뒤 2.8~4.3초 정상 종료, 8.9~9.8초 재기동 healthy, 중복과 정체 행 0 |
+| Kafka 3 broker(복제 계수 3, `min.insync.replicas=2`)에서 broker 하나 `kill -9` 뒤 20초 후 start 중 환불 | [EXP-244](../03-experiments/EXP-244-kafka-kill-and-million-rows.md) `kafka-kill1` | 관찰, 장애 wave 환불 2건 재시도 없이 수렴, outbox 8행 `DONE`, DLQ 0, lag 0, event-id 중복 0, 검증 15/15 |
 | Kafka 3 broker(복제 계수 3, `min.insync.replicas=2`)에서 broker 하나 stop 20초 중 환불 | EXP-237 `kafka3` | 관찰, 장애 wave 환불 5건 재시도 없이 수렴, outbox 10행 `DONE`, DLQ 0, lag 0, event-id 유실과 중복 0, broker 2개 정지와 controller 정지는 실행 0건 |
 | flag 끔 rollback | N/A | [ADR-0218](adr/ADR-0218-process-manager-cutover-gate-result.md)로 flag 삭제, rollback은 이전 release 재배포(위 `redeploy2` 관찰) |
 | 검색 read model flag false rollback | [EXP-239](../03-experiments/EXP-239-redeploy-kill-and-readmodel-rollback.md) `readmodel-rollback1` | 관찰, role JVM과 전용 DB 정지, 같은 jar와 flag false 재기동, 원본 `GET /api/products/search` 200으로 상품 12건 일치, read model 경로 404, 상품 쓰기와 outbox 발행 정상, 트리거 상태 불변 |
