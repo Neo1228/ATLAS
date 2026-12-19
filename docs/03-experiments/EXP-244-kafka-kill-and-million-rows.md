@@ -29,6 +29,6 @@
 
 - 100만 entry 시험은 기본 CI에 넣지 않고 환경 변수로만 돌림. CI 비용을 31초 늘리지 않기 위한 선택, 기본 CI는 10만 entry
 - 100만 entry 시험 1회, index 팽창과 VACUUM 뒤 상태는 실행 0건
-- Kafka kill은 non-controller broker 1대, 20초 정지 1회. controller broker를 kill하거나 2대를 kill한 경우, 디스크 정지, 격리된 네트워크는 실행 0건
+- Kafka kill은 non-controller broker 1대 20초 정지 1회, controller broker kill과 broker 2대 kill은 [EXP-245](EXP-245-kafka-controller-and-two-broker-kill.md)에서 관찰, 디스크 정지와 격리된 네트워크는 실행 0건
 - 시작 load1 14.44는 clean window 기준 8 초과, 시간 값은 맥락용
 - broker kill 중 broker 간 네트워크 단절과 장기 정지 뒤 lease 만료는 실행 0건
