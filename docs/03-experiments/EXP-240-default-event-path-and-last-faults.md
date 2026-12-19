@@ -197,7 +197,7 @@
 - 기본 경로 실행은 `KAFKA_DEFAULT_FLAGS=1`로 broker와 topic을 먼저 만들고 앱에는 flag와 bootstrap 환경 변수 입력 0건, 하네스 `start-app.sh`는 자체 `env -i` 목록에 outbox, async flag를 넣지 않고 `application.yml` 기본값 true를 사용, 앱 환경 변수 전체 목록을 별도 덤프한 기록은 0건이고 하네스 출력 줄로 확인
 - Kafka 장애는 `docker stop -t 0`과 `docker start`로 관찰, broker `kill -9`는 [EXP-244](EXP-244-kafka-kill-and-million-rows.md)에서 추가. broker 간 네트워크 단절, 디스크 정지, 정지 시간 연장은 실행 0건
 - broker 2개 정지 run에서 payment 결과 topic 같은 event-id 중복 record 2건(record 3개)과 consumer inbox duplicate outcome 2건이 발생, 토픽 record 수준 중복 0 주장 0건이고, Sandbox와 DB, inbox 적용 결과 기준 Business 중복 0, 어떤 재시도 경로가 중복 발행을 만들었는지 분리 시험 0건
-- broker 2개 정지 run의 controller quorum 상실은 `kafka2`와 `kafka3` 정지 1회 관찰. 정지 시간이 길어져 lease가 만료되거나 broker가 DLQ로 넘어가는 경우는 실행 0건
+- broker 2개 정지 run의 controller quorum 상실은 `kafka2`와 `kafka3` 정지 1회 관찰, broker `kill -9`의 controller 1대와 broker 2대 정지는 [EXP-245](EXP-245-kafka-controller-and-two-broker-kill.md)에서 추가, 정지 시간이 길어져 lease가 만료되거나 broker가 DLQ로 넘어가는 경우는 실행 0건
 - 두 Kafka 장애 run 모두 outbox `attempts` 열은 최대 1이고 2 이상 행 0. 재시도 횟수가 이 열에 남지 않는 구조라 relay 실패 횟수는 앱 로그의 relay 실패 WARN 1줄과 producer 재시도 줄(2개 정지 8, controller 정지 1)로만 확인
 - 활성 controller 정지는 `kafka-controller2`가 활성 controller node 2를 정지한 1회. 예비 `kafka-controller` run은 kafka1을 정지했고 활성 controller 노드 기록 0건이라 정본에서 제외
 - campaign 취소와 만료는 결제 제출 전 `RESERVED` 주문만 관찰. `PAYMENT_SUBMITTED`나 `AUTHORIZED` 뒤 취소, PayPal void, capture와 경쟁하는 취소와 만료, checkout 경로(`checkout_payment_process`)의 취소와 만료는 실행 0건
