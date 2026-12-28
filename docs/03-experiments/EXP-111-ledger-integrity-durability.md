@@ -641,7 +641,7 @@ archive recovery complete
 - W1 항목 4건: `PSP_CLEARING` 차변 10000, `SELLER_PAYABLE` 대변 8000, `PLATFORM_FEE` 대변 1000, `SELLER_RESERVE` 대변 1000
 - W12: 총액 30000 분개 1건 + 판매자 3명 × 4건(항목 12건)
 - WAL 고정 건수: `CHECKPOINT` 뒤 `pgbench -n -f <워크로드> -c 1 -j 1 -t 10000`(W12 5000)
-- WAL 측정: 시작 LSN과 끝 LSN 사이 `pg_get_wal_stats`(`CREATE EXTENSION pg_walinspect`)로 레코드 수/크기/FPI 크기를 분개 수로 나눔
+- WAL 측정: 시작 LSN과 끝 LSN 사이 `pg_get_wal_stats`(`CREATE EXTENSION pg_walinspect`)로 레코드 수/크기/FPI 크기를 분개 수로 분할
 - 초기 `pg_stat_wal` 방식 폐기: autovacuum 등 다른 WAL 혼입, run마다 레코드 수 변동(A6 한 run 분개당 33.9)
 
 ### 합성 원장 생성기(`gen_ledger.sql`)와 복원 훈련

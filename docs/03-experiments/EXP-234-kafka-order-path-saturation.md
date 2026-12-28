@@ -21,7 +21,7 @@
 
 ## 질문
 
-- [EXP-233](EXP-233-real-paypal-load-and-fault.md)의 실행 0건 항목 4종을 같은 하네스로 채움
+- [EXP-233](EXP-233-real-paypal-load-and-fault.md)의 실행 0건 항목 4종을 같은 하네스로 보충
 - 질문 1: 환불 command outbox와 환불 결과 event outbox를 Kafka로 돌릴 때 실제 Sandbox 환불에서 중복 0, 두 outbox 소진, shadow 대사 finding 0이 성립하는가. Kafka broker를 15초 멈춰도 같은가
 - 질문 2: 주문 단위 결제 경로(campaign ticket 주문, `order_payment_process`)가 실제 Sandbox capture와 환불에서 중복 없이 `DONE`으로 수렴하는가
 - 질문 3: 이전 release(`b2525611`)에서 세 payment-process flag를 false로 둔 단일 transaction 경로가 새 DB에서 같은 흐름을 통과하는가
@@ -85,7 +85,7 @@
 - topic 덤프(`kafka2`): refund topic은 record 10개에 event-id 10개, payment topic은 record 11개에 event-id 10개로 같은 event-id가 partition 0의 offset 1과 2에 두 번 발행
 - 중복 발행은 consumer inbox가 흡수(payment consumer `duplicate` 처리 1회, 주문 환불 결과 반영과 Sandbox 환불 객체 수에 영향 0). `kafka1`도 payment topic offset 합이 11이라 같은 모양이나 덤프 기록 0건
 - 중복 발행의 원인은 확정 0건; 가설: 브로커 pause 중 relay 전송이 send timeout(10초)을 넘겨 실패 처리된 뒤 재전송되면서 첫 전송분이 이미 기록된 상태로 추정. 환불 outbox의 `attempts`는 실패 시 1 줄이는 구현이라 재시도 여부가 이 열에 기록되지 않는 구조
-- 앱 로그의 Kafka 관련 경고는 `kafka2`에서 2줄(내용 제외), 소형 run에서 `Sender`가 `produce response ... retrying`을 남김
+- 앱 로그의 Kafka 관련 경고는 `kafka2`에서 2줄(내용 제외), 소형 run에서 `Sender`가 `produce response ... retrying` 기록
 - 같은 수의 환불을 동기 경로로 돌린 [EXP-233](EXP-233-real-paypal-load-and-fault.md)은 요청 API p50 2,313 ms(PayPal 호출 포함)에 수렴 2,366 ms, Kafka 경로는 요청 API가 약 0.1초로 줄고 수렴은 약 5초로 늘어남. relay와 consumer의 poll 간격이 더해진 값이고 Kafka 경로가 같은 환불 수에서 더 느리게 끝난다는 뜻이므로 지연 개선 주장 0건
 
 ## 주문 단위 결제 경로 결과
@@ -185,7 +185,7 @@
 
 - checkout 생성 p50은 모든 단계에서 28~112 ms, p95는 54~277 ms(제출 p50 1.1초 대비 짧음), checkout 생성 HTTP 오류 0
 - 앱 쪽 자원: Hikari active 최대 1~6, pending 최대 0(전 단계), JVM CPU 평균 2~14%(2초 표본, `process.cpu.usage`, 일부 표본이 100%를 넘고 한 단계는 음수 표본이 섞여 평균 산출 불가). CPU와 DB 연결 풀이 포화한 단계 0
-- 503 본문은 `LOAD_SHED`: [ADR-0157](../02-decisions/adr/ADR-0157-load-shedding.md)의 priority별 동시 처리 상한이 낸 거절. 결제 제출(`POST /api/checkouts/*/payment`)은 CRITICAL, 기본 상한 8, latency target 0.5초를 넘으면 상한을 줄이고(최소 상한의 4분의 1, 즉 2) 70% 아래에서 늘림
+- 503 본문은 `LOAD_SHED`: [ADR-0157](../02-decisions/adr/ADR-0157-load-shedding.md)의 priority별 동시 처리 상한이 낸 거절. 결제 제출(`POST /api/checkouts/*/payment`)은 CRITICAL, 기본 상한 8, latency target 0.5초를 넘으면 상한을 줄이고(최소 상한의 4분의 1, 즉 2) 70% 아래에서 확대
 - 해석에 쓴 근거: ① `saturation2`는 상한 8이 유지되는 동안 in-flight 최대 8에서 거절 1,202건, 성공 처리량 6.41/초가 상한 8과 제출 지연 약 1.15초의 비(약 7/초)와 같은 규모 ② `saturation3`은 거절 없이 같은 지연에서 24 worker까지 처리량이 단계마다 95~109% 늘어 19.70/초, adaptive limit이 8에서 2까지 내려간 것을 `would_shed`가 보여줌 ③ `saturation4`는 앱을 단계마다 재기동해도 limit 최소값이 7, 6, 5로 단계 worker 수가 늘수록 낮아졌고 worker 6에서 거절 시작
 - 가설 H4는 기각: 24 worker(약 20회/초 주문 생성)까지 Sandbox는 429나 5xx를 내지 않았고 제출 p95는 1.3~1.5초로 유지. 거절 없이 돌린 구성에서 처리량은 Sandbox 한도가 아니라 worker 수에 따라 올랐고, 기본 설정에서 처음 보인 한계는 앱의 adaptive load shedding(latency target 0.5초가 Sandbox 호출 지연 약 1.1초보다 낮아 CRITICAL limit이 내려감)
 - knee(기본 설정): 처리량 증가율 25% 미만 규칙으로는 산출 0건, 오류 시작 지점으로 대체해 worker 4(오류 0)에서 6(오류 시작) 사이. 이 지점은 `saturation1`의 6에서도 거절이 나타나 방향이 같으나 두 6-worker 단계 모두 호스트 오염 구간이라 비율 값은 맥락용
@@ -232,7 +232,7 @@
 
 ## 후속 run
 
-- 이 절은 위 run 이후 추가로 돌린 항목의 결과만 기록, 결과가 없는 항목은 실행 0건으로 남김
+- 이 절은 위 run 이후 추가로 돌린 항목의 결과만 기록, 결과가 없는 항목은 실행 0건으로 표기
 - 구매자별 token으로 ticket 상태를 조회하는 `orderpay` 재실행, 이전 release jar의 campaign 주문 flag false(`FLAG_OFF=1 PHASES=orderpay`) 실행, `SAT_FRESH_APP=1` 기본 설정 worker 4, 5, 6 재실행, 거절 없는 구성의 URL 없는 200 상세 기록: 결과 아래 기록 전까지 실행 0건
 
 ## 재현

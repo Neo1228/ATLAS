@@ -19,8 +19,8 @@
 
 ## 변경 검증
 
-- `server.shutdown: graceful`, `spring.lifecycle.timeout-per-shutdown-phase`, management health probes enabled 설정을 YAML 파싱·애플리케이션 컨텍스트 시험으로 확인한다.
-- `AccountNotificationRepository`의 claim·reschedule은 DB `clock_timestamp()`를 사용하고 `lease_owner` 조건부 완료·재예약을 유지한다. `:Atlas-account:test` 통과.
+- `server.shutdown: graceful`, `spring.lifecycle.timeout-per-shutdown-phase`, management health probes enabled 설정을 YAML 파싱·애플리케이션 컨텍스트 시험으로 확인
+- `AccountNotificationRepository`의 claim·reschedule은 DB `clock_timestamp()`를 사용하고 `lease_owner` 조건부 완료·재예약 유지; `:Atlas-account:test` 통과
 - `ProductSearchReadPoolConfigurationTest`: 읽기 전용 routed transaction만 read pool로 가고 쓰기·다른 read transaction은 app pool로 가는 계약 유지. 공개 `searchProducts`·`listProductsPage`·`findProduct`를 기본 routed 목록에 추가.
 - `SettlementEntryEventConsumerTest`, `EventEnvelopeHeadersTest`, `EventDeadLetterOperatorServiceTest`, `EventDeadLetterOperatorSecurityTest`, `ServiceLayerBoundaryTest`, `ModuleBoundaryTest` 통과.
 - `ModularDataOwnershipTest`: application 교차 소유 read 허용 2건·write 1건 유지.
@@ -40,9 +40,9 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-application:test \
 
 ## 결과와 한계
 
-- 위 targeted 테스트가 통과하는 것으로 코드·설정 계약을 확인한다. 전체 CI 결과는 PR 체크로 기록한다.
-- 이 실험은 부하·장애 재측정이 아니다. read replica lag, queue age, DLQ age의 운영 분포, graceful shutdown 중 in-flight 손실 0은 실제 replica·Kafka·부하 환경에서 별도 실측이 필요하다.
-- 기존 EXP-037/038/118의 multi-instance 측정과 scaling-bottleneck-map의 로컬 수치를 재사용하며 새 성능 배수를 주장하지 않는다.
+- 위 targeted 테스트가 통과하는 것으로 코드·설정 계약 확인; 전체 CI 결과는 PR 체크로 기록
+- 이 실험은 부하·장애 재측정 미해당; read replica lag, queue age, DLQ age의 운영 분포, graceful shutdown 중 in-flight 손실 0은 실제 replica·Kafka·부하 환경에서 별도 실측 필요
+- 기존 EXP-037/038/118의 multi-instance 측정과 scaling-bottleneck-map의 로컬 수치를 재사용하며 새 성능 배수 주장 제외
 
 ## 정정: 읽기 routing 기본값
 

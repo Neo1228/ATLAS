@@ -17,7 +17,7 @@
 
 ## 한계
 
-- 부하·장애 주입 재측정은 하지 않았다. Kafka send 중 DB transaction 비점유와 fencing은 구조 시험, 다중 replica 중복 전송 방지는 DB 조건 시험으로 확인했다.
-- checkout finalizer remote 호출 중 lease 만료 시 중복 원격 호출 가능성은 여전히 외부 idempotency key와 owner 확인에 의존한다.
-- Redis `TIME` 명령을 허용하지 않는 관리형 Redis는 배포 전 확인이 필요하다.
-- admission cursor는 replica별로 남아 중복 스캔 비용이 있을 수 있다.
+- 부하·장애 주입 재측정은 미실시; Kafka send 중 DB transaction 비점유와 fencing은 구조 시험, 다중 replica 중복 전송 방지는 DB 조건 시험으로 확인
+- checkout finalizer remote 호출 중 lease 만료 시 중복 원격 호출 가능성은 여전히 외부 idempotency key와 owner 확인에 의존
+- Redis `TIME` 명령을 허용하지 않는 관리형 Redis는 배포 전 확인 필요
+- admission cursor는 replica별로 남아 중복 스캔 비용이 있을 수 있음

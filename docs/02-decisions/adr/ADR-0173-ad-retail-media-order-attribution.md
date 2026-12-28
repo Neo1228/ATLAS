@@ -25,7 +25,7 @@
    - 같은 bid의 전환은 예약 행 `FOR UPDATE` 잠금으로 직렬화하고 `ad_event` 존재를 확인해 1건만 허용
    - 주문 미존재, 비 PAID, 상품 불일치, 클릭 없음, 창 밖 전환, 중복 전환은 `AdException(EVENT_CONFLICT)` 또는 `INVALID_REQUEST`로 거절
 3. **다중 인스턴스 중복 입찰 멱등성**
-   - `ad_bid_reservation`의 유일성을 `(request_id, imp_id, campaign_id)`에서 `(request_id, imp_id)`로 바꿈(V49, migration-lint 예외 사유 기록). OpenRTB `request_id`는 요청마다 전역 유일하다는 계약
+   - `ad_bid_reservation`의 유일성을 `(request_id, imp_id, campaign_id)`에서 `(request_id, imp_id)`로 변경(V49, migration-lint 예외 사유 기록). OpenRTB `request_id`는 요청마다 전역 유일하다는 계약
    - 예약 INSERT를 `ON CONFLICT (request_id, imp_id) DO NOTHING`으로 바꾸고, 충돌 시 방금 잡은 샤드 예산을 해제하고 `no_bid(DUPLICATE_REQUEST)` 반환
    - 같은 요청이 다른 인스턴스에 재전송돼도 두 번째 예약, 과금 0, 500 대신 no-bid로 응답
 4. **인프라 활용과 경계**

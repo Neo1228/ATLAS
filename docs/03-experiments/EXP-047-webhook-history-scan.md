@@ -60,7 +60,7 @@ CREATE INDEX paypal_webhook_retry_history_recorded_idx
 - `COALESCE`의 SQL 제거 시 인덱스 동작
 - 저장 생성 컬럼 유지 시:
   - 애플리케이션 쓰기 경로 변경 불필요(`finished_at` 갱신 시 자동 반영)
-  - 기존 행도 `ALTER TABLE` 시점 채움
+  - 기존 행도 `ALTER TABLE` 시점에 기입
   - 트리거식 갱신 누락 위험 0으로 값 항상 일관
 - `(recorded_at, outcome)` 두 컬럼 인덱스 포함 이유: `WHERE`는 `recorded_at` 범위, `GROUP BY`는 `outcome` 컬럼
 - 두 컬럼 모두 포함 시 heap 접근 없는 Index Only Scan

@@ -15,11 +15,11 @@
 ## 결정
 
 1. **캠페인 EVEN pacing**
-   - `ad_campaign.pacing`에 `ASAP`(기본)과 `EVEN`을 둠(V50~V52). 기존 캠페인은 `ASAP`이라 동작 변경 0건
+   - `ad_campaign.pacing`에 `ASAP`(기본)과 `EVEN`추가(V50~V52); 기존 캠페인은 `ASAP`이라 동작 변경 0건
    - `EVEN`은 UTC 하루 경과 비율만큼 샤드 한도 축소, `spent + reserved + amount <= limit * elapsed / day` 조건 예약. 샤드별 조건부 UPDATE로 여러 인스턴스와 샤드 분산에서도 합계 한도 유지
    - 예산 경계는 기존 `BUDGET_EXHAUSTED` no-bid로 노출, 별도 no-bid reason 0건. 정확한 소진 원인 분리는 후속
 2. **Redis 분산 frequency capping**
-   - `frequency_cap_limit`(0이면 끔)과 `frequency_cap_window_seconds`(기본 3600)를 캠페인에 둠(V50~V52)
+   - `frequency_cap_limit`(0이면 끔)과 `frequency_cap_window_seconds`(기본 3600)를 캠페인에 추가(V50~V52)
    - OpenRTB 요청의 선택 `user.id`를 SHA-256 해시하고 캠페인 ID와 함께 키 생성. 원문 사용자 ID 저장 0건
    - Redis sorted set sliding window Lua 1회 처리로 두 인스턴스가 같은 상한 공유
    - 입찰 시 bidId 슬롯을 예약하고, 경매 LOST, 예약 만료, 중복 요청 시 해제

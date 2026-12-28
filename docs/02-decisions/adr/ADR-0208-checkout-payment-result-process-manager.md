@@ -9,7 +9,7 @@
 
 - `CheckoutPaymentServiceImpl.applyPaymentResult` 한 transaction 안의 checkout, child order 잠금과 settlement 원장 기록
 - 같은 transaction의 inventory claim과 release, coupon redeem과 release, fulfillment 초기화, payment owner 적용
-- 로컬 checkout의 cross-module service 호출이 주문 transaction에 묶여 경계 결합과 lock 보유 시간을 만듦
+- 로컬 checkout의 cross-module service 호출이 주문 transaction에 묶여 경계 결합과 lock 보유 시간 유발
 - crash나 lease 만료 뒤 같은 결제 결과 재적용 시 단계 중복과 부분 상태 가능성
 
 ## 결정

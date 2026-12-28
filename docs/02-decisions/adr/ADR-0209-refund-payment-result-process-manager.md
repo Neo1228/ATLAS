@@ -45,7 +45,7 @@
 - 환불 요청 생성, 금액 계산, 재고 가용성 판정은 owning order와 inventory 경로 유지
 - 환불 process는 동기 환불 API 응답 뒤 후속 단계를 같은 호출에서 한 번 실행하되 실패 시 scheduler가 재개
 - refund command outbox, Kafka consumer, 물리 DB 분리 전환은 후속 P2·P3 작업
-- `inventory_restoration_effect`와 `refund_payment_process` 행 정리는 retention 결정 뒤 별도 작업으로 남김
+- `inventory_restoration_effect`와 `refund_payment_process` 행 정리는 retention 결정 뒤 별도 작업으로 보류
 
 ## 대안
 

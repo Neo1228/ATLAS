@@ -105,7 +105,7 @@
      - 혼동 원인 1: 나이 한도 검토 직전 취소 fence가 송금 없이 지급을 `DISPATCHING`으로 이동
      - 혼동 원인 2: 재시도 가능 오류(`PROVIDER_RETRYABLE`)는 생성 요청 전송 뒤에도 지급을 `DISPATCHING`에 유지
      - 결과: `NEEDS_REVIEW` 이후 두 경우 구분 불가, `provider_batch_id IS NULL`도 근거 미성립
-     - V21: 열 추가와 기존 행 채움
+     - V21: 열 추가와 기존 행 기입
      - 채움 규칙: 인계 이력 없음이 증명되는 행(지급 `APPROVED`, 배치 없이 `MAX_HOLD_AGE` 검토 중)만 공백, 나머지는 인계 가능으로 간주
    - **인계 전 지급**: `first_enqueued_at`(승인 시각) = 승인 때 고정한 환율 스냅샷의 나이
      - 스냅샷: `fx_rate_won_per_usd`, `provider_amount_minor`, `provider_debit_book_value_won`, `request_payload_sha256`
@@ -196,7 +196,7 @@
 | requeue가 인계 전 행 `first_enqueued_at` 갱신 | ✓ 잡힘, 저장소 나이, 40일 스냅샷 나이, 인계 행 시험 |
 | worker가 인계 전을 지급 상태 `APPROVED`로 판정(#786) | ✓ 잡힘, requeue 뒤 40일 보류가 29일 한도 검토 |
 | worker가 handoff 시각 미기록 | ✓ 잡힘, 생성 요청 순서, 30일 `UNKNOWN` 인계 전 오판 |
-| handoff 시각을 매번 덮어씀(`COALESCE` 없음) | ✓ 잡힘, 저장소 시험 |
+| handoff 시각을 매번 덮어쓰기(`COALESCE` 없음) | ✓ 잡힘, 저장소 시험 |
 | V21 채우기가 `MAX_HOLD_AGE` 검토 행을 인계로 판정 | ✓ 잡힘, 마이그레이션 시험 |
 | V21 채우기가 `APPROVED` 지급을 인계로 판정 | ✓ 잡힘, 마이그레이션 시험 |
 | 인계 가능 행 나이 거절 생략 | ✓ 잡힘, 단위 2건·통합 시험 |

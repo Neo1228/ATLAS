@@ -51,7 +51,7 @@
 | 컨테이너 | 이전 | 이후 | 파일:줄 | 이유 |
 |---|---|---|---|---|
 | kafka-1, 2, 3 | 한도 0건, cpus 0건, 힙은 `kafka-server-start.sh` 기본 1 GiB(B만 오버레이로 512 MiB) | 힙 512 MiB, 한도 960m, CFS quota 해제, cpuset 0-7 | `compose.kafka.yaml:21-24` | 산식 512 × 1.6 + 128 = 947 → 960m. 한도 없는 broker 3대가 VM 메모리를 다퉈 C의 `kafka-1`이 OOMKilled(exit 137). B가 쓰던 힙 512 MiB를 공통값으로 승격 |
-| kafka-ui | 한도 0건, 항상 기동 | 힙 256 MiB, 한도 544m, profile `kafka-ui`·`evidence` | `compose.kafka.yaml:77-83` | JVM이 측정 중 상시 메모리를 씀. 캡처 때만 기동 |
+| kafka-ui | 한도 0건, 항상 기동 | 힙 256 MiB, 한도 544m, profile `kafka-ui`·`evidence` | `compose.kafka.yaml:77-83` | JVM이 측정 중 상시 메모리 사용, 캡처 때만 기동 |
 | kafka-exporter | 한도 0건 | 한도 0건(관측 도구 예산) | `compose.kafka.yaml:95` | Go 바이너리 |
 
 ### 시나리오 A(EXP-189) 실스택
@@ -64,8 +64,8 @@
 | projection-postgres | 한도 0건 | 1536m, cpus 1.5 | `compose.a.yaml:62-66` | postgres 행과 동일 |
 | application(원본 앱 JVM) | 힙 지정 0건(JVM 기본 MaxRAMPercentage 25%라 VM 13 GiB의 약 3.2 GiB가 상한), 한도 0건 | 힙 512 MiB, 960m, cpus 0.75 | `compose.a.yaml:106-111` | relay와 대사만 맡는 JVM |
 | projection-1, 2(투영 JVM) | 힙 512 MiB, 한도 0건 | 힙 512 MiB 유지, 960m, cpus 1.0 | `compose.a.yaml:23-24,29` | 산식 947 → 960m |
-| 투영 DB 풀(`..._PROJECTION_DB_POOL_MAX`) | 기본 20 | 10 | `compose.a.yaml:53` | consumer thread 6 + 조회 여유 4. 20은 cpus 1.5 DB 앞에서 대기만 늘림(HikariCP pool sizing) |
-| 앱 DB 풀(`ATLAS_DB_POOL_MAX`) | 2(원본 앱 연결 용도) | 2 유지 | `compose.a.yaml:33` | 투영 JVM은 앱 DB를 기동에만 씀 |
+| 투영 DB 풀(`..._PROJECTION_DB_POOL_MAX`) | 기본 20 | 10 | `compose.a.yaml:53` | consumer thread 6 + 조회 여유 4. 20은 cpus 1.5 DB 앞에서 대기만 증가(HikariCP pool sizing) |
+| 앱 DB 풀(`ATLAS_DB_POOL_MAX`) | 2(원본 앱 연결 용도) | 2 유지 | `compose.a.yaml:33` | 투영 JVM은 앱 DB를 기동에만 사용 |
 | Tomcat 스레드 | 기본 40 | 40 유지 | `application.yml`의 `server.tomcat.threads.max` | 조회 50건/s × 응답 15 ms = 0.75 동시 요청 |
 | Kafka broker 3대 | 위 공통 표 | 위 공통 표 | | |
 
@@ -82,7 +82,7 @@
 | search-postgres(후보 B) | 2g, cpus 4 | 2g, cpus 2, profile `cand-b` | `compose.b.yaml:96-102` | postgres 행과 동일, 후보 순차 기동 |
 | opensearch(후보 C) | 힙 1 GiB, 2g(2차 창은 환경 변수로 3g), cpus 4 | 힙 1 GiB, 3g, cpus 2, profile `cand-c` | `compose.b.yaml:117-127` | 1차 창 OOMKilled 반영, 3g를 기본으로 |
 | indexer-pg, indexer-os | 힙 384 MiB, 640m, cpus 0건 | 힙 512 MiB, 960m, cpus 0.75, Tomcat 150 | `compose.b.yaml:29-46` | 합친 풀 앱 이미지라 기동 직후 RSS 523 MiB / 640 MiB(한도의 82%). 산식 947 → 960m |
-| indexer 검색 DB 풀(`..._DB_POOL_MAX`) | 기본 20(명시 0건) | 20(명시) | `compose.b.yaml:46` | cpus 2 인 PostgreSQL에는 큰 값이지만 B 쪽 대기 상한이며 C(OpenSearch)는 풀을 안 씀 |
+| indexer 검색 DB 풀(`..._DB_POOL_MAX`) | 기본 20(명시 0건) | 20(명시) | `compose.b.yaml:46` | cpus 2 인 PostgreSQL에는 큰 값이지만 B 쪽 대기 상한이며 C(OpenSearch)는 풀 미사용 |
 | indexer 앱 DB 풀(`ATLAS_DB_POOL_MAX`) | 2 | 2 유지 | `compose.b.yaml:42` | 앱 DB 전용, 재색인 읽기에만 사용, 검색 저장소 풀은 별도 설정 |
 | indexer Tomcat 스레드 | 기본 40 | 150 | `compose.b.yaml:44` | Little의 법칙: steady 500건/s × 0.1 s = 50(40 초과), burst 1,500건/s × 0.1 s = 150 |
 | search-os(#1261, 검색 전용 JVM) | 0개(없음) | 힙 384 MiB, 768m, cpus 0.75, profile `cand-c`, 포트 28103 | `compose.b.yaml`의 `search-os` | 같은 이미지에 `search-only` 역할(기본 꺼짐)만 켠 JVM. 산식 384 × 1.6 + 128 = 742 → 768m. 후보 C 위에 더하면 11,104 MiB(예산의 105.3%)라 예산 초과(EXP-190 "검색 전용 JVM 사전 등록"의 규칙 밖 판단), CFS quota 합 6.25 |
@@ -149,7 +149,7 @@
 |---|---|---|
 | B 후보를 한 번에 하나만 기동(profile `cand-b`, `cand-c`, 전환 함수 `cand_up`/`cand_down`) | 13,344 → 9,312/10,336 MiB, cpus 10.5 → 7.75 | 적용(`b-catalog-read-model/compose.b.yaml`, `rerun-lib.sh`) |
 | kafka-ui를 profile로 분리 | 측정 중 544 MiB 절감 | 적용(`compose.kafka.yaml`) |
-| 관측 도구(Prometheus, Grafana, Renderer) 측정 중 중지 | 약 0.7 GiB 절감 | 미적용: 실제 GUI 증거가 측정 구간의 Prometheus 시계열을 필요로 함 |
+| 관측 도구(Prometheus, Grafana, Renderer) 측정 중 중지 | 약 0.7 GiB 절감 | 미적용: 실제 GUI 증거가 측정 구간의 Prometheus 시계열 필요 |
 | D 서비스 instance 축소 | cpus 절감 | 미적용: X11이 instance 2개를 전제 |
 
 - B 순차 기동의 부작용: 멈춘 후보의 consumer group에 backlog 누적, 대응은 `cand_up`의 새 기동마다 lag 0 대기 후 warmup, 저장소 볼륨은 `stop`으로 유지
@@ -180,8 +180,8 @@
 | 쟁점 | 규칙 | 출처 |
 |---|---|---|
 | 부하 모델 | 판정 값은 도착률 고정(open model) 부하에서 측정. k6는 arrival-rate executor가 open model이고 VU 기반 executor는 이전 iteration이 끝나야 다음이 시작하는 closed model | <https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/> |
-| coordinated omission | closed model과 느린 응답 뒤 송신 지연은 지연 분포를 낮게 만듦. B의 k6 `constant-arrival-rate`는 `dropped_iterations`로 누락을 기록하고 판정 규칙에 포함 | <https://www.scylladb.com/2021/04/22/on-coordinated-omission/> |
-| 자원 포화 | 자원마다 utilization, saturation, errors 3종을 기록. 평균 사용률이 낮아도 짧은 구간의 포화가 지연을 만듦. 그래서 run마다 컨테이너 유휴 CPU(게이트), throttle(`end`), 오류를 함께 기록 | <https://www.brendangregg.com/usemethod.html> |
+| coordinated omission | closed model과 느린 응답 뒤 송신 지연은 지연 분포를 낮게 왜곡. B의 k6 `constant-arrival-rate`는 `dropped_iterations`로 누락을 기록하고 판정 규칙에 포함 | <https://www.scylladb.com/2021/04/22/on-coordinated-omission/> |
+| 자원 포화 | 자원마다 utilization, saturation, errors 3종을 기록. 평균 사용률이 낮아도 짧은 구간의 포화가 지연 유발. 그래서 run마다 컨테이너 유휴 CPU(게이트), throttle(`end`), 오류를 함께 기록 | <https://www.brendangregg.com/usemethod.html> |
 | 도착률 대 처리율 | queueing 지연은 도착률 λ가 처리율 μ를 넘는 구간(ρ = λ/μ ≥ 1)에서 run 길이에 비례해 커짐. 평균 동시성 L = λW도 같은 관계로 Tomcat 스레드와 pool 크기 산정에 사용 | <https://en.wikipedia.org/wiki/Little%27s_law> |
 | 0건/n의 상한 | 0건이 n번 관측되면 사건률의 95% 상한은 약 3/n(rule of three). 소표본의 정확한 단측 상한은 1 − 0.05^(1/n): n=2 77.6%, n=3 63.2%, n=4 52.7%, n=10 25.9% | <https://en.wikipedia.org/wiki/Rule_of_three_(statistics)> |
 | consumer lag | offset lag는 건수 차이이고 지연 시간이 아님. 판정은 종단 시각 지표(요청 시각에서 도착 시각까지)를 우선하고 offset lag는 보조 | <https://docs.confluent.io/platform/current/monitor/monitor-consumer-lag.html>, <https://github.com/linkedin/Burrow/wiki> |
@@ -372,7 +372,7 @@ bash load-tests/event-platform/b-catalog-read-model/window-b4.sh   # acquire evb
 python3 load-tests/event-platform/b-catalog-read-model/summarize-split.py $EVB_OUT/variants.tsv $EVB_OUT/os-stats.tsv
 ```
 
-- 칸: SPLIT(판정), W1(검색 0건/s), REFRESH(`refresh_interval` 5s), TRANSLOG(`translog.durability` `async`), LATER(기본값, 워밍 3쌍 뒤), UNSPLIT(검색을 `indexer-os`로). 설정은 `PUT product_search/_settings`로 한 번에 하나만 바꿈
+- 칸: SPLIT(판정), W1(검색 0건/s), REFRESH(`refresh_interval` 5s), TRANSLOG(`translog.durability` `async`), LATER(기본값, 워밍 3쌍 뒤), UNSPLIT(검색을 `indexer-os`로). 설정은 `PUT product_search/_settings`로 한 번에 하나만 변경
 - 실측 소요: 잠금 29분 19초(기동 56초, 시드 3분 31초, W0 4분 25초, 후보 C 기동과 적재 1분 39초, `search-os` 기동과 워밍업 2분 3초, 칸 7종 약 15분, 캡처와 정리 약 40초)
 - 이미지 빌드는 같은 커밋의 캐시가 있으면 0초. 창 시작에서 빌드하면 잠금 시간에 포함되므로 사전 `stack.sh image <commit>`을 권장
 - 산출물 캡처 3장(`b4-*`): 검색 p95(패널 1), 쓰기 API p95(패널 7), `application` CPU flamegraph(`capture-url.sh`로 HTML을 높이 3,420 px로 캡처)

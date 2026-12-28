@@ -8,7 +8,7 @@
 
 ## 문제
 
-- `Atlas-application` 통합 테스트 119개 클래스가 PostgreSQL Testcontainers를 클래스마다 새로 띄움
+- `Atlas-application` 통합 테스트 119개 클래스가 PostgreSQL Testcontainers를 클래스마다 새로 기동
 - Spring 컨텍스트 캐시 키에 각 클래스의 `@DynamicPropertySource`와 JDBC URL이 들어가 URL이 달라 클래스 간 컨텍스트 재사용 0건
 - `ContainerBoundContextCloser`가 클래스 종료마다 컨텍스트를 닫아도 다음 클래스는 새 컨테이너와 새 database, Flyway 59개 migration을 다시 준비
 - 전체 `clean check`가 9분 35초, CI shard 4개가 각각 2 fork로 같은 준비 비용을 반복

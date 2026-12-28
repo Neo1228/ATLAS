@@ -8,7 +8,7 @@
 
 ## 문제
 
-- ADR-0103은 정산 조회 투영(A3)의 정확성만 확인하고 도입을 보류. 그 뒤 ADR-0104(V10)가 잔액 읽기를 마감 행 + 꼬리로 바꿈
+- ADR-0103은 정산 조회 투영(A3)의 정확성만 확인하고 도입을 보류. 그 뒤 ADR-0104(V10)가 잔액 읽기를 마감 행 + 꼬리로 변경
 - 목표 3개(사전 등록): 투영 조회 p95 20 ms 이하, 투영 lag p99 5초 이하, drift 0
 - 원본 쓰기 경로 악화율은 ADR-0103 H4 기준(p50 10% 이하)
 - 분산 환경(JVM 여러 개, DB 분리, 3 broker Kafka)에서의 중복, 역전, consumer 중지, broker 중지 측정 이력 0건
@@ -43,7 +43,7 @@
    - 계층 배치: 서비스, 저장소, DTO는 `atlas-settlement`(`SettlementProjectionService`와 `service.impl`), HTTP는 `atlas-application`의 `SettlementProjectionController`, Kafka 파싱과 metric은 `SettlementEntryEventConsumer`
    - 변경: `settings.gradle`(모듈 제거), `config/module-table-ownership.txt`(scope `projection` 유지, 소유 모듈 `settlement`), `ModularDataOwnershipTest`(scope를 migration 위치와 저장소 파일로 판정)
    - 값 계약: topic JSON은 `SettlementEntryEventResponse`(sealed)를 relay와 consumer가 같이 사용
-4. **topic 계약 `schemaVersion` 1**: 항목(`kind` = ENTRY)과 대사(`kind` = CHECKSUM). consumer는 모르는 버전과 종류에서 멈춤. producer 필드 집합은 `SettlementEntryEventPayloadContractTest`, consumer 해석은 `SettlementEntryEventConsumerTest`
+4. **topic 계약 `schemaVersion` 1**: 항목(`kind` = ENTRY)과 대사(`kind` = CHECKSUM). consumer는 모르는 버전과 종류에서 중단. producer 필드 집합은 `SettlementEntryEventPayloadContractTest`, consumer 해석은 `SettlementEntryEventConsumerTest`
 
 ## 측정 요약 (EXP-189)
 
@@ -102,7 +102,7 @@
 - 표 추가 2개(`settlement_entry_event`, `settlement_entry_event_cursor`), 트리거를 켜면 항목마다 이벤트 행 1건(열 5개, 인덱스 2개)이 같은 트랜잭션에 쓰이고 보관·삭제는 ADR-0128 보류 상태라 증가분 정리 수단 0건
 - 켠 경우 새 신호: `atlas.settlement.entry.event.relay.lag_events`, `stalled_seconds`, `unevented_entries`, 투영 쪽 `atlas.settlement.projection.lag`, `checksum.drift`
 - 알려진 한계
-  - 장기 트랜잭션이 xmin horizon을 붙잡으면 relay가 멈춤(ADR-0067과 같은 비용)
+  - 장기 트랜잭션이 xmin horizon을 붙잡으면 relay 중단(ADR-0067과 같은 비용)
   - 항목 단위 투영 표(`settlement_projection_entry`)는 원장과 같은 행 수로 자라(연 12.6억 건 가정) 투영 DB 용량이 원장과 같은 규모로 증가. 보관 전략 미결정
   - backfill은 이벤트 경로 밖의 일회성 `COPY`
 

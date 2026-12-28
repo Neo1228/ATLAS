@@ -120,7 +120,7 @@
   - 기각(CDC, Kafka): 인프라 추가
   - consumer 연결: `tx_id` + ADR-0067의 xmin 안전 cursor, consumer는 이번 범위 밖
 - 한계
-  - `actor` 열: 원본에 행위자가 있는 행만 채움
+  - `actor` 열: 원본에 행위자가 있는 행만 적재
   - 원본 UPDATE, DELETE 가드: 일부 테이블 0건(후속 [#720](https://github.com/Neo1228/ATLAS/issues/720))
   - 원본 변경 시: 로그는 처음 값 유지
   - V11([ADR-0105](ADR-0105-audit-table-append-only-guards.md))부터: 원본 6개 모두 UPDATE, DELETE, TRUNCATE 거절

@@ -320,7 +320,7 @@
 | 폐기 기준 | 호스트와 Colima VM의 load1이 모두 8 미만(최대 180~200초 대기) | (가) 스택 기동 전 호스트 load1 기준선 8 미만(`stack_up`), (나) 후보 기동과 전환마다 부하 워밍업(`cand_up`: 검색 100건/s 15초 윈도 반복, 첫 윈도 폐기, 3 윈도 안정), (다) run 시작 시 `guard` 종료코드 0과 스택 유휴 CPU 합이 VM CPU의 25% 미만(`wait_clean`) | 호스트 load1에는 호스트 쪽 java 프로세스(다른 에이전트의 빌드, Testcontainers)와 자기 스택의 시드와 적재 부하가 합산 |
 | 호스트와 VM load1 | 폐기 기준 | 기록만(`clean.tsv`, `marks.tsv`) | 위와 동일 |
 | 워밍업 | 후보 전환 뒤 부하 없는 대기 | 부하 하에서 15초 윈도 반복, 첫 윈도 폐기, 3 윈도 p95 안정(범위 0.15 이하, 기울기 0.05/윈도 이하), 안정 판정의 범위값이 그 창의 A/A 노이즈 하한 | 고정 시간 대기는 부하가 없어 JIT, cache, connection pool 미가열 |
-| CPU throttle | 기록 0건 | run마다 컨테이너 `cpu.stat`의 `nr_throttled` 증가량 기록(`run-gate.sh end`), 비율 0.05 초과 시 THROTTLED 표기 | `--cpus`는 CFS quota라 throttle이 꼬리 지연을 만듦 |
+| CPU throttle | 기록 0건 | run마다 컨테이너 `cpu.stat`의 `nr_throttled` 증가량 기록(`run-gate.sh end`), 비율 0.05 초과 시 THROTTLED 표기 | `--cpus`는 CFS quota라 throttle이 꼬리 지연 유발 |
 | CPU 분리 | SUT와 부하 생성기가 같은 CPU | SUT cpuset 0-7, 부하 생성기 cpuset 8-9 | 부하 생성기와 SUT의 CPU 경쟁 제거 |
 | `DIRTY` 뒤 진행 | 1회차 창 replay가 `DIRTY` 뒤에도 진행(하네스 결함) | 모든 단계가 `wait_clean` 실패 시 `DISCARD`로 중단 | 보충 창에서 수정된 동작을 유지 |
 | 구현 | 앞 절 하네스 | `run-gate.sh`(정본), `rerun-lib.sh`의 `wait_clean`, `stack_up`, `cand_up` | |
@@ -767,7 +767,7 @@
 | 후보 | 구성 | 목적 |
 |---|---|---|
 | C0 | 현행: `ngram` 2~3, `multi_match` `best_fields`(`name^2`, `description`), `minimum_should_match` 40% | 이전 값(집합 1/64, overlap@5 0.275) 재현. 재현이 안 되면 이전 값을 신뢰하지 않고 이번 값으로 대체 |
-| C1 | 동치 근사(플러그인 없는 네이티브 설정): 한글 전용·영숫자 전용 분석기 각 1개가 `pattern_replace`로 다른 문자를 공백으로 바꾸고 어절을 `_어절_`로 패딩, `ngram` 한글 2-2와 영숫자 3-3(`token_chars`에 `custom`과 `_` 포함), 모든 필드 `similarity: boolean`. 질의 쪽 `search_analyzer`에 `pattern_replace` 2개를 더해 V14 `catalog_search_terms`를 옮김(요청 동사 16개 어절 제거, 3글자 이상 어절 끝 조사 하나 제거). `all`(이름+설명 `copy_to`)에 `-60%`를 한 번 적용해 후보를 만들고, 점수는 이름 필드 `should`(boost 2)와 `all` 일치 수의 합, 정렬은 점수, 이름 토큰 수(`token_count`), `_id` 순 | 설정만으로 A의 후보 조건, 점수, 동점 규칙을 어디까지 맞추는지(동치 목표 후보) |
+| C1 | 동치 근사(플러그인 없는 네이티브 설정): 한글 전용·영숫자 전용 분석기 각 1개가 `pattern_replace`로 다른 문자를 공백으로 바꾸고 어절을 `_어절_`로 패딩, `ngram` 한글 2-2와 영숫자 3-3(`token_chars`에 `custom`과 `_` 포함), 모든 필드 `similarity: boolean`. 질의 쪽 `search_analyzer`에 `pattern_replace` 2개를 더해 V14 `catalog_search_terms`를 이식(요청 동사 16개 어절 제거, 3글자 이상 어절 끝 조사 하나 제거). `all`(이름+설명 `copy_to`)에 `-60%`를 한 번 적용해 후보를 만들고, 점수는 이름 필드 `should`(boost 2)와 `all` 일치 수의 합, 정렬은 점수, 이름 토큰 수(`token_count`), `_id` 순 | 설정만으로 A의 후보 조건, 점수, 동점 규칙을 어디까지 맞추는지(동치 목표 후보) |
 | C2 | 사용자 품질: `nori_tokenizer`(`decompound_mode: mixed`), `nori_part_of_speech` 기본 stoptags, `lowercase`를 쓰는 `name`·`description` 필드와 현행 ngram 보조 필드(`.gram`)의 하이브리드. `multi_match` 두 개를 `should`로 묶음: nori 필드 `name^10`, `description^5`, ngram 필드 `name.gram^5`, `description.gram^2.5`(`minimum_should_match` 40%) | 한국어 형태소 분석의 조사 제거와 부분 일치를 함께 쓰는 사례(K1, K2) 구성의 품질 |
 | P1 | 대조군(제품 후보 아님): 파이썬에서 V14 함수와 같은 규칙으로 질의 정규화와 n-gram을 만들어 키워드 배열로 색인, 점수는 상수 점수 합(A 식), 정렬은 점수, 이름 n-gram 수, `product_id` | 하네스 검증(P1이 A와 64/64 같아야 함)과 동점 검사 도구. 제품에 넣으려면 SQL 함수 규칙을 자바에 중복 구현해야 해(SSOT 위반, 계약 시험 필요) 선택 대상에서 제외 |
 
@@ -966,7 +966,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 | 후보 전부 점수 계산 | "Ranking can be expensive since it requires consulting the tsvector of each matching document, which can be I/O bound and therefore slow" | [PostgreSQL 전문 검색 순위](https://www.postgresql.org/docs/current/textsearch-controls.html) | 공식 |
 | 후보 전부 점수 계산 | "Postgres must score every matching document—there's no efficient way to retrieve just the top-N most relevant results"(GIN은 순위 계산에 최적화되지 않음) | [Neon 블로그](https://neon.com/blog/postgres-full-text-search-vs-elasticsearch) | 사설, 관리형 PostgreSQL 사업자의 비교 글 |
 | 후보 전부 점수 계산 | "we have fetch all those rows from heap, calculate relevance for each of them and sort them", 색인이 순위 순서로 돌려주는 RUM 확장으로 TOP-N을 힙 전체 읽기 없이 처리 | [Korotkov 블로그](https://akorotkov.github.io/blog/2018/02/17/fulltext-search-made-almost-right/) | 사설, RUM 확장 저자의 개인 블로그 |
-| pool 크기 | `connections = ((core_count * 2) + effective_spindle_count)`, "Once the number of threads exceeds the number of CPU cores, you're going slower by adding more threads", Oracle 시연에서 연결 2048개를 96개로 줄임 | [HikariCP About Pool Sizing](https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing) | 사설(라이브러리 저자 위키), PostgreSQL 프로젝트 산식을 인용 |
+| pool 크기 | `connections = ((core_count * 2) + effective_spindle_count)`, "Once the number of threads exceeds the number of CPU cores, you're going slower by adding more threads", Oracle 시연에서 연결 2048개를 96개로 축소 | [HikariCP About Pool Sizing](https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing) | 사설(라이브러리 저자 위키), PostgreSQL 프로젝트 산식을 인용 |
 | pool 분리 | consumer가 서비스마다 connection pool을 두면 "If a service begins to fail, it only affects the connection pool assigned for that service", 분리 수단으로 "processes, thread pools, and semaphores", 컨테이너는 격리와 비용의 "good balance" | [Azure Bulkhead 패턴](https://learn.microsoft.com/en-us/azure/architecture/patterns/bulkhead) | 공식(클라우드 사업자 아키텍처 센터) |
 | pool 라우팅 | `LazyConnectionDataSourceProxy`의 읽기 전용 transaction용 DataSource 별도 지정 기능("special support for a read-only DataSource to use during a read-only transaction") | [Spring Framework API](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.html) | 공식 |
 | replica 질의 취소 | WAL 재생과 standby 질의가 충돌하면 `max_standby_streaming_delay` 뒤 질의를 취소, `hot_standby_feedback`은 "prevents VACUUM from removing recently-dead rows and so cleanup conflicts do not occur"이나 primary에 "undesirable table bloat" 가능, 긴 질의는 "other sessions on the standby server to not see recent changes" | [Hot Standby](https://www.postgresql.org/docs/current/hot-standby.html), [복제 설정](https://www.postgresql.org/docs/current/runtime-config-replication.html) | 공식 |
@@ -990,9 +990,9 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 |---|---|---|---|
 | A | 단일 DB, 단일 풀 | 현행. 검색과 쓰기가 PostgreSQL 한 서버(2 vCPU)와 Hikari pool 10을 공유 | 변경 0건 |
 | A-S | 단일 DB, 단일 풀 | 검색 SQL의 단계 1 겹침 수 재계산 생략(결과 동일 변형) | `searchPublicKnownStageOneHits`, `atlas.catalog.search.stage-one-hits-known`(기본 꺼짐) |
-| A-P | 단일 DB, 별도 풀 | 검색 transaction만 크기 5, 연결 대기 500 ms의 별도 풀로 보냄. 서버 동일 | `ProductSearchReadPoolConfiguration`, `atlas.catalog.search-read-pool.*`(기본 꺼짐) |
+| A-P | 단일 DB, 별도 풀 | 검색 transaction만 크기 5, 연결 대기 500 ms의 별도 풀로 전송, 서버 동일 | `ProductSearchReadPoolConfiguration`, `atlas.catalog.search-read-pool.*`(기본 꺼짐) |
 | A-PS | 단일 DB, 별도 풀 | A-P와 A-S 합침 | 위 둘 |
-| A-R | replica | 검색 transaction을 streaming replica(별도 PostgreSQL 컨테이너 2 vCPU, `pg_basebackup -R`, 복제 슬롯)로 보냄. pool 크기 5 | A-P와 같은 설정, url만 replica |
+| A-R | replica | 검색 transaction을 streaming replica(별도 PostgreSQL 컨테이너 2 vCPU, `pg_basebackup -R`, 복제 슬롯)로 전송, pool 크기 5 | A-P와 같은 설정, url만 replica |
 | A-RS | replica | A-R과 A-S 합침 | 위 둘 |
 | C | 별도 검색 엔진 | OpenSearch 2.19.1 한 노드, C1 분석기 설정(`grams-v2`), indexer JVM이 Kafka로 색인 | 변경 0건 |
 | (조건부) A-R2 | replica 2대 | `loadBalanceHosts=true`로 두 replica에 분산 | 같은 설정, url만 다중 호스트 |
@@ -1198,7 +1198,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - 계산: 서버(replica) 증설의 효과는 처리율 증가에 한정, 질의 한 건의 지연 감소 0건
   - 2 vCPU 서버 한 대의 검색 처리율 약 15~35건/s(성공 rps), 질의 p95는 DB 단 261 ms
   - p95 100 ms는 replica 대수와 무관하게 불가, 100건/s 처리에는 최소 약 4대(100 ÷ 약 30)
-- 계산: 결과를 바꾸지 않는 SQL 축소는 이 질의 구조에서 효과 4%, 효과가 큰 축소는 결과를 바꿈
+- 계산: 결과를 바꾸지 않는 SQL 축소는 이 질의 구조에서 효과 4%, 효과가 큰 축소는 결과 변경
   - K1000은 질의 p95를 66.7 ms로 줄이나 상위 5건이 38/64만 일치
   - S1(결과 동일)의 이득은 4%
 - 풀 분리(A-P)는 쓰기 오류를 545~555건에서 0건으로 줄이고 쓰기 p95를 4.1~4.4 s에서 2.1~2.2 s로 낮췄으나 쓰기 기준(6.7 ms)의 300배 이상. 검색 지연은 4.0~4.4 s에서 2.7~2.9 s로만 줄어 검색 서버 CPU 포화는 그대로
@@ -1301,7 +1301,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 | 구성 | 프로세스 | 검색 요청 대상 |
 |---|---|---|
 | SPLIT | 쓰기 API `application`, 색인 `indexer-os`(Kafka consumer), 검색 `search-os`(검색 전용)가 모두 다른 프로세스, 같은 OpenSearch | `search-os` |
-| UNSPLIT | 컨테이너는 SPLIT과 같고 검색을 `indexer-os`(색인과 검색 겸용, #1259의 후보 C)로 보냄 | `indexer-os` |
+| UNSPLIT | 컨테이너는 SPLIT과 같고 검색을 `indexer-os`(색인과 검색 겸용, #1259의 후보 C)로 전송 | `indexer-os` |
 
 - 제품 코드(기본 꺼짐): `atlas.catalog.search-read-model.search-only`(환경 변수 `ATLAS_CATALOG_SEARCH_READ_MODEL_SEARCH_ONLY`, 기본 `false`)
   - `true`면 `ProductChangeEventConsumer`(Kafka consumer, 색인)와 재색인 트리거 토큰 검사기를 만들지 않고 검색 API(`GET /api/read-model/products/search`)만 받음, 재색인 경로는 토큰 검사기가 없어 닫힘(`ApiSecurityConfiguration`의 기존 규칙)
@@ -1523,7 +1523,7 @@ E = SPLIT 쓰기 p95 중앙값 10.7 − W0 중앙값 7.6 = 3.1 ms(W0 대비 1.41
 
 - SPLIT 판정 ✗: 검색 1회차 p95 292.5 ms(① 초과)와 쓰기 p95 10.7, 8.8, 11.2 ms(④ 기준 8.4 ms 초과). 오류 0, dropped 7, 0, 0
 - JVM 분리 자체의 쓰기 효과: 같은 시간 위치의 LATER(`search-os`) 8.2 ms 대 UNSPLIT(`indexer-os`) 8.3 ms로 0.1 ms(규칙 밖 비교), 사전 등록 규칙은 "조건 불충족"(2.3 ms 차이, 시간 순서 교란)
-- 1회차 쓰기 p95 초과의 원인: refresh 5s, translog `async`, 워밍업 시간 세 칸이 모두 SPLIT보다 낮고 서로 분리 안 됨(세 칸 모두 SPLIT 뒤에 실행). 설정 변경 단독 효과 확정 0건
+- 1회차 쓰기 p95 초과의 원인: refresh 5s, translog `async`, 워밍업 시간 세 칸이 모두 SPLIT보다 낮고 서로 분리 불가(세 칸 모두 SPLIT 뒤에 실행). 설정 변경 단독 효과 확정 0건
   - 운영 설정 권고 0건: translog `async`는 내구성 완화, refresh 5초는 검색 반영 지연 증가라 근거 없이 채택 불가
 - 이번 측정이 남긴 가장 큰 쟁점은 기준선: W0(시드 직후 7.6 ms)가 W1(후보 C 가동 뒤 검색 0건/s, 5.9 ms)보다 높아 W0 기준 10%(8.4 ms)가 느슨. W1 기준(6.5 ms)이면 검색이 있는 전 run(7.0~11.2 ms)이 초과해 "검색 100건/s가 쓰기 p95를 1.3~2.5 ms 올림"과 일치
 - ADR-0168 결정 5의 후속 후보 C 재검토 조건 중 쓰기 영향 조건: 충족 0건 유지, 판정 변경 0건(전환 `✗`와 D-222 `✗` 유지). 조건 문구에 기준선(W1)과 시험 설계를 갱신
@@ -1539,7 +1539,7 @@ E = SPLIT 쓰기 p95 중앙값 10.7 − W0 중앙값 7.6 = 3.1 ms(W0 대비 1.41
 | C의 관련도는 설정 조정(C1)으로 사용자 품질 기준을 충족하나 SQL과 의미 동치는 아님 | 라벨 코퍼스 nDCG@5 0.7776(A 0.7705), 300,120건 집합 일치 47/64, 같은 질의 64건과 같은 코퍼스에서 C0 10/64 | 중(질의 64건, nDCG 차이의 95% 구간이 0을 포함) |
 | 이벤트 로그 replay가 전체 스캔보다 느림(C, C1 설정) | replay 103.5초, 전체 스캔 42.4초, 1회 | 하(실행 1회) |
 | 내부 개선 3종(풀 분리, 결과 동일 SQL 축소, streaming replica)은 검색 100건/s에서 p95 2.6 s 이상 | A-P, A-S, A-R 각 3 run 모두 ✗(2,608.6~4,551.0 ms), DB 단 질의 p95 261 ms | 중(합성 카탈로그 300,120건, 후보당 3 run, 한 호스트) |
-| replica 증설은 처리율을 늘리나 질의 p95는 못 줄임 | DB 단 p95 261 ms, 서버 한 대당 성공 rps 약 15~35건/s | 하(계산, replica 2대 이상 실행 0건) |
+| replica 증설은 처리율을 늘리나 질의 p95 축소는 불가 | DB 단 p95 261 ms, 서버 한 대당 성공 rps 약 15~35건/s | 하(계산, replica 2대 이상 실행 0건) |
 | 후보 C는 검색 p95 100 ms 안이나 쓰기 10% 규칙은 미충족 | C 2~5회차 검색 p95 19.5~60.5 ms, 쓰기 p95 8.6~34.3 ms 대 W0 5.8~6.5 ms | 중(5 run, 요인 분리 0건) |
 | 검색 전용 JVM 분리(SPLIT)는 쓰기 p95 기준과 검색 1회차 p95 모두 미통과 | SPLIT 쓰기 p95 10.7, 8.8, 11.2 ms 대 기준 8.4 ms, 검색 1회차 292.5 ms(이후 10 run 19.5~55.1 ms) | 중(한 창, 3 run) |
 | JVM 분리 자체의 쓰기 p95 효과는 관측 0.1 ms | LATER(`search-os`) 8.25 대 UNSPLIT(`indexer-os`) 8.35 ms(규칙 밖 비교, 각 n=2) | 하(n=2, 시간 위치 교란) |

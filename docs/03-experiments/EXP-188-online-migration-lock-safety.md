@@ -40,14 +40,14 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 | 기호 | 의미 | 근거 |
 |---|---|---|
-| M | 메타데이터만 바꾸거나 새 객체만 만듦. 잠금은 ms 단위 | `ADD COLUMN`(기본값 없음 또는 상수 기본값, PG 11 이상 fast default), `DROP NOT NULL`, `CREATE TABLE`, `CREATE TRIGGER`(`SHARE ROW EXCLUSIVE`, scan 0) |
+| M | 메타데이터만 바꾸거나 새 객체만 생성. 잠금은 ms 단위 | `ADD COLUMN`(기본값 없음 또는 상수 기본값, PG 11 이상 fast default), `DROP NOT NULL`, `CREATE TABLE`, `CREATE TRIGGER`(`SHARE ROW EXCLUSIVE`, scan 0) |
 | W | 쓰기를 막고 읽기는 허용. 지속 시간이 행 수에 비례 | 비동시 `CREATE INDEX`는 `SHARE` 잠금 |
 | X | 읽기·쓰기 모두 차단. 지속 시간이 행 수에 비례 | `ACCESS EXCLUSIVE` 아래 scan(`ADD CONSTRAINT CHECK`, `SET NOT NULL`), 재작성(`GENERATED ... STORED`), 인덱스 빌드(`ADD UNIQUE`), 행 갱신(`UPDATE`) |
 
 ### 파일 전체로 합산한다는 규칙(핵심 가설)
 
 - Flyway는 파일 하나를 트랜잭션 하나로 실행하고 `ACCESS EXCLUSIVE`는 커밋까지 유지
-- 따라서 맨 앞의 `ADD COLUMN`(ms)이 뒤의 `CREATE INDEX`(수 초)를 `SHARE`가 아니라 `ACCESS EXCLUSIVE` 구간으로 바꿈
+- 따라서 맨 앞의 `ADD COLUMN`(ms)이 뒤의 `CREATE INDEX`(수 초)를 `SHARE`가 아니라 `ACCESS EXCLUSIVE` 구간으로 변경
 - 문장 하나씩 읽으면 W로 보이는 파일이 파일 전체로는 X
 - 이 규칙으로 V4, V25, V26, V30, V33, V38은 W가 아니라 X로 분류
 

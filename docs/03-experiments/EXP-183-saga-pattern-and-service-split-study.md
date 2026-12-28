@@ -83,7 +83,7 @@
 | K5 order refund/return saga | `order_refund*`, `order_return*`, `order_inventory_restock`(owner order) | `atlas-order` 환불·반품 | 환불 합계 정합성 |
 | K6 payment | `payment_*`, `paypal_webhook_retry*`(owner payment) | `atlas-payment` | checkout, 환불 |
 
-- K0은 이미 분리된 대조군. 같은 rubric이 K0에 둘 이상을 주지 못하면 rubric 자체를 무효로 보고 수정 내역을 이탈 기록에 남김
+- K0은 이미 분리된 대조군. 같은 rubric이 K0에 둘 이상을 주지 못하면 rubric 자체를 무효로 보고 수정 내역을 이탈 기록에 반영
 - 후보 정의는 manifest glob의 table 집합이며 실제 table 목록은 결과 절에 스키마 쿼리 출력으로 기록
 
 ## 채점 rubric (ADR-0160 네 조건의 수치 정의)
@@ -167,7 +167,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 ### 현재 패턴 문서화 (코드 읽기)
 
 - 흐름 둘: M(checkout→reservation→authorize→capture→ledger), R(return→refund→ledger reverse→restock)
-- 단계마다 현재 구현(DB 오케스트레이션, lease claim worker, outbox/event log), 보상, 멱등 키, 순서 가정을 file:line과 함께 결과 절에 표로 기록. 기존 ADR-0160 "Saga 경계" 표의 네 칸(로컬 transaction, provider call, 보상, 복구)을 모두 채움
+- 단계마다 현재 구현(DB 오케스트레이션, lease claim worker, outbox/event log), 보상, 멱등 키, 순서 가정을 file:line과 함께 결과 절에 표로 기록; 기존 ADR-0160 "Saga 경계" 표의 네 칸(로컬 transaction, provider call, 보상, 복구)을 모두 기입
 
 ### 비교 대상 패턴
 
@@ -269,7 +269,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 - 실행 중 transaction: 실제 스택 e2e(`load-tests/split-location-e2e`)에 `log_statement=mod`, `log_line_prefix`에 `%x`와 `%p` 포함, transaction별 쓰기 table 집합
 - 쓰기 비율: transaction 모양별 table 쓰기 건수/요청 × 트래픽 가정의 요청 rate
 - 배포 주기 proxy: `git log --since=90.days origin/main` 경로별 commit 수
-- 원자료는 저장소 밖 임시 폴더에 두고 집계 표는 이 문서에 옮김(experiment-artifacts 규칙). 스크립트 `scripts/coupling-audit.py`와 saga 하네스 `load-tests/saga-patterns/`는 재사용 하네스라 저장소에 올림
+- 원자료는 저장소 밖 임시 폴더에 두고 집계 표는 이 문서에 이관(experiment-artifacts 규칙). 스크립트 `scripts/coupling-audit.py`와 saga 하네스 `load-tests/saga-patterns/`는 재사용 하네스라 저장소에 업로드
 
 ## 구현 분기 (판정 규칙 2에 해당할 때만)
 
@@ -464,7 +464,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 
 - 계획 우선순위 부분집합: (a)는 base, X1, X3, (b)(c)(d)는 base, X1, X3, X6, X8, 칸 18개 × n=3 = 54 run. 전체 계획 123 run 중 54 실행, 69는 범위 밖으로 닫았다가 #1245에서 실행(아래 "#1245 재개 결과")
 - 실행 54/54, 순서 무작위(`--seed 183`), 합성 saga 100/s × 12 s(run당 약 1,200건), 주입은 부하 시작 4 s 뒤, 오염 run 0개. 원자료는 저장소 밖 `~/.cache/atlas-saga-patterns/results`
-- 폐기 2 run: `045-d-X3-2`(09:43:14 KST 시작)와 `046-c-X6-1`(09:45:34 KST 시작)은 측정 잠금 없이 뜬 다른 에이전트의 idem GUI 스택(09:46 KST 전후)과 시간이 겹쳐 폐기(`results-discarded`로 이동, 표 제외). 같은 인자로 재실행(09:52:03~10:00:18 KST 시작)해 54/54를 채움
+- 폐기 2 run: `045-d-X3-2`(09:43:14 KST 시작)와 `046-c-X6-1`(09:45:34 KST 시작)은 측정 잠금 없이 뜬 다른 에이전트의 idem GUI 스택(09:46 KST 전후)과 시간이 겹쳐 폐기(`results-discarded`로 이동, 표 제외). 같은 인자로 재실행(09:52:03~10:00:18 KST 시작)해 54/54 충족
 - 부하 공변량: 행렬 전체의 시작 VM load1 최대 3.88, 시작 host load1 최대 11.21(`040-c-X1-1`, 게이트 host 12 미만이라 오염 0으로 집계). 재실행 구간(`045`~`054`)의 시작 VM load1 1.18~3.88, host load1 4.0~8.3
 - 한계: run 1회가 약 25 s(합성 saga 1,200건)이고 p95는 run 안의 분위수; run 사이 분산이 커서(예: (a) X1 `T_conv` p50 5.05/5.02/2.73) n=3 값을 모두 표기; 단일 노트북, 단일 broker, Python 합성 서비스(JVM 아님)라 절대 시간이 아니라 패턴 사이 상대 비교용
 
@@ -545,7 +545,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 
 ### 범위 밖 결정과 재개 (saga 행렬 69 run)
 
-- 범위 밖: 지점 X2, X4, X5, X9, X10((a)(b)(c)(d)), X7((b)(c)(d)) × n=3 = 69 run. 이유: 우선순위 부분집합(base, X1, X3, X6, X8)이 판정 규칙 1~3과 가설 S1~S6 중 5개를 결정하고, 나머지 지점은 판정 규칙의 방향을 바꾸기 어렵다고 보고 54 run에서 멈춤(이 판단은 예측이며 측정이 아님)
+- 범위 밖: 지점 X2, X4, X5, X9, X10((a)(b)(c)(d)), X7((b)(c)(d)) × n=3 = 69 run. 이유: 우선순위 부분집합(base, X1, X3, X6, X8)이 판정 규칙 1~3과 가설 S1~S6 중 5개를 결정하고, 나머지 지점은 판정 규칙의 방향을 바꾸기 어렵다고 보고 54 run에서 중단(이 판단은 예측이며 측정과 무관)
 - 대안: 부분집합 결과가 판정과 어긋나지 않아 54 run으로 종결. 불일치가 있었다면 해당 지점을 즉시 추가
 - 후속: [#1245](https://github.com/Neo1228/ATLAS/issues/1245)에서 69 run을 실행 완료(아래 "#1245 재개 사전 등록"과 "#1245 재개 결과"); 이 절의 판단은 사전 예측이며 측정과 다른 부분은 결과 절 Q1~Q14에 기록
 - 재검토 조건: (d)를 채택 후보로 올리거나 (c)의 순서 가정(S3)을 판단해야 할 때. 재개 명령은 `SAGA_RESULTS=$HOME/.cache/atlas-saga-patterns/results python3 load-tests/saga-patterns/run.py run --reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios X2,X4,X5,X7,X9,X10 --budget-min 22 --evidence --idx-base 200`(측정 잠금 안에서); 실행 완료
@@ -604,7 +604,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
   - X5, X9: (d)와 같은 결과(0/0/0, `T_conv`도 같은 범위). d2가 회귀를 만들면 중복 > 0 또는 stuck > 0으로 드러남
   - X6(중복 전달) 보호: d2도 중복 효과 0, `dup_skipped` ≥ 8,000(기존 (d) 9,368~9,496). inbox 확인이 SELECT로 바뀌어도 같은 partition 순차 처리라 막아냄
   - 기존 (d) X3의 중복 4건(rep 2)은 원인 미확인. d2에서 0이면 같은 원인의 이차 증상으로 해석
-- 채택 기준(측정 전 고정): d2의 X3 stuck 0이고, X3, X5, X6, X9 어느 지점에서도 중복 효과 saga가 0일 때만 하네스 (d) 기준 구현을 d2로 바꿈. 하나라도 중복 > 0이면 바꾸지 않고 d2는 결과 표에만 기록
+- 채택 기준(측정 전 고정): d2의 X3 stuck 0이고, X3, X5, X6, X9 어느 지점에서도 중복 효과 saga가 0일 때만 하네스 (d) 기준 구현을 d2로 변경; 하나라도 중복 > 0이면 변경 없이 d2는 결과 표에만 기록
 - 규모: d2 X3, X5, X6, X9 × n=3 = 12 run. 과업 범위(X3, X5, X9)에 X6를 보호 지표로 추가(inbox 변경이 소비자 중복 방어를 깨는지 확인하는 유일한 지점)
 
 #### 실행 계획
@@ -623,7 +623,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
   - X9: 중복 0/0/0, stuck 0, 불일치 0. `T_conv` p95 ≤ 17.5 s
   - X3: 0/0/0, `T_conv` p95 ≤ 9.5 s(`(a)`의 4.19 s 범위), `provider_replayed` > 0
   - X10: 중복 0, stuck 0. 지연 p99는 `(a)`와 같은 범위(3.8~4.4 s)
-- 채택 기준: a2가 X9, X3, X10 어디서도 stuck, 불일치, 중복 효과 saga가 0이고 `T_conv` p95가 `(a)` 본 행렬 값의 1.5배 이내일 때만 하네스 (a) 기준 구현을 a2로 바꿈
+- 채택 기준: a2가 X9, X3, X10 어디서도 stuck, 불일치, 중복 효과 saga가 0이고 `T_conv` p95가 `(a)` 본 행렬 값의 1.5배 이내일 때만 하네스 (a) 기준 구현을 a2로 변경
 - 판정 규칙 1의 해석(측정 전 고정): 본 행렬에서 `(a) X9` 중복 > 0이고 (b)(c)(d)가 0이면 규칙 1은 문자 그대로 성립; a2가 중복을 0으로 만들면 패턴 교체가 아니라 (a)의 멱등 키 점유 순서 수정으로 해소된 것으로 보고 ADR-0163 결정 4에 수정 조건만 추가하고 패턴 유지; a2도 중복 > 0이면 ADR 결정 4를 X9 한정으로 개정
 - 실행: a2 X3, X9, X10 × n=3 = 9 run(`--patterns a2 --idx-base 500`), 진단 3 run. d2 12 run, 재실행 3 run과 같은 lock chunk
 

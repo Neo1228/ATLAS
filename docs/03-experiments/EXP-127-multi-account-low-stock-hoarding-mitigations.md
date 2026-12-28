@@ -53,7 +53,7 @@
 | d | 현행 유지 + 탐지 지표만 | — | 0과 동일, 0의 수치 사용 |
 
 - a 상세: 재고가 적은 SKU를 기존 캠페인 admission 대기열로만 판매
-- a 방식: 코드 변경 없이 기존 Seller API 사용, 상품 `ONLINE_STORE` 채널 끄기
+- a 방식: 코드 변경 없이 기존 Seller API 사용, 상품 `ONLINE_STORE` 채널 비활성화
 - a 설정: SKU admission policy `maxActiveCheckouts = 재고(5)`, Campaign 생성, 열기(ticket TTL 120초)
 - a 구매자: 대기열 참가 → `CHECKOUT_ACTIVE`까지 1초마다 조회, 1개 주문
 - a 주문 한도: ticket당 1개, 구매자당 live ticket 1개

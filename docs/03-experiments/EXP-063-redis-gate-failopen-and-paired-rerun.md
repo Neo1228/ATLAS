@@ -93,7 +93,7 @@
 - 호스트 상태: 다른 작업과 공유, 측정 구간 평균 load1 4.3~12.5
 - 동시 실행: 다른 작업 gradle, Docker 컨테이너
 - 기록: 측정 직전 `uptime`과 구간 평균 load1을 run마다 저장
-- k6 CPU 단위: `docker stats` 코어 단위 %, 한도 2 기준 환산은 2로 나눔
+- k6 CPU 단위: `docker stats` 코어 단위 %, 한도 2 기준 환산은 2로 분할
 
 ## 결과 1: 진단, fail_open 발생 지점 (n=3)
 

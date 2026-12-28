@@ -7,10 +7,10 @@
 
 ## 공통 규칙
 
-- Kafka 레코드 header에 `event-id`와 `schema-version`을 싣는다. payload 봉투에도 `eventId`,`schemaVersion`을 둔다.
-- 호환 변경은 필드 추가와 optional 필드 제거만 허용한다. 의미,타입,필수 여부를 바꾸면 `schemaVersion`을 올리고 소비자 계약 시험을 갱신한다.
-- 현재 외부 소비자 0개와 단일 모듈 배포이므로 runtime schema registry를 두지 않는다. 대신 `EventBrokerPublishers` 단일 producer 경로, header 검증, producer,consumer 계약 시험을 CI에서 강제한다. 외부 소비자나 다른 언어 producer가 생기면 registry 도입을 재검토한다.
-- 읽을 수 없는 레코드는 `<topic>.dlq`로 원본 partition,key,value,위치 header와 함께 보존한다. 소비자는 offset을 durable 효과 뒤에만 commit한다.
+- Kafka 레코드 header에 `event-id`와 `schema-version` 포함; payload 봉투에도 `eventId`,`schemaVersion` 포함
+- 호환 변경은 필드 추가와 optional 필드 제거만 허용; 의미,타입,필수 여부를 바꾸면 `schemaVersion`을 올리고 소비자 계약 시험 갱신
+- 현재 외부 소비자 0개와 단일 모듈 배포이므로 runtime schema registry 미도입; 대신 `EventBrokerPublishers` 단일 producer 경로, header 검증, producer,consumer 계약 시험을 CI에서 강제; 외부 소비자나 다른 언어 producer가 생기면 registry 도입 재검토
+- 읽을 수 없는 레코드는 `<topic>.dlq`로 원본 partition,key,value,위치 header와 함께 보존; 소비자는 offset을 durable 효과 뒤에만 commit
 - DLQ 보존: `atlas.event-dlq.retention` 기본 14일, 자동 재발행 0건, 운영자 수동 replay, 원본 partition header 보존, 일시 장애 same partition blocking retry, malformed와 계약 위반 DLQ 격리
 - P2와 P3 추가 command와 event에 공통 규칙 적용, 표의 `설계(P2)` 행은 P0 계약 초안이며 구현 상태 아님
 
@@ -38,7 +38,7 @@
 - producer header 계약: `EventBrokerPublishersEnvelopeTest`, `SettlementEntryEventPayloadContractTest`
 - consumer 계약: `SettlementEntryEventConsumerTest`, `ProductChangeEventConsumerIntegrationTest`, `NotificationEventConfigurationTest`, `EventEnvelopeHeadersTest`
 - DLQ 보존,replay 계약: `EventDeadLetterOperatorServiceTest`, `EventDeadLetterOperatorSecurityTest`
-- 재분배,중복,중단 시 정합성은 각 소비자의 멱등 키와 integration 시험으로 확인한다. Kafka broker 재분배 부하 실험은 아직 별도 회차로 측정하지 않았다.
+- 재분배,중복,중단 시 정합성은 각 소비자의 멱등 키와 integration 시험으로 확인; Kafka broker 재분배 부하 실험은 아직 별도 회차 미측정
 - `설계(P2)` 이벤트는 P0 계약 초안, 구현 전 producer와 consumer 계약 시험, schema payload, topic, partition, retention 설정 추가와 이 표 갱신 대상
 - `refund.requested` 구현은 [ADR-0211](adr/ADR-0211-refund-payment-outbox.md)의 outbox, relay, consumer 옵트인 경로이며, 환불 결과 `refund.result`는 [ADR-0212](adr/ADR-0212-payment-refund-result-outbox.md)의 payment outbox와 relay, consumer 옵트인 경로로 전달
 - 초기 계약 초안의 `atlas.refund.commands` topic, `RefundCommandContractTest`, `refundOperationId:idempotencyKey` 대신 `atlas.refund.events`, `RefundPaymentOutboxIntegrationTest`, `refundId:paymentOperationId`를 사용

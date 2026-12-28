@@ -354,7 +354,7 @@ clean 2×2 JFR에서 `ObservationFilterChainDecorator`가 요청마다 필터별
 
 ## 예상 거절의 stack trace 제거
 
-- `rejectIfAdmissionExhausted`의 409는 예상된 제어 흐름인데 매 요청 `OrderException` 스택 채움. run5에서 `fill_in_stack_trace` leaf 1.8%, exception 카테고리 4.5%
+- `rejectIfAdmissionExhausted`의 409는 예상된 제어 흐름인데 매 요청 `OrderException` 스택 기록; run5에서 `fill_in_stack_trace` leaf 1.8%, exception 카테고리 4.5%
 - `OrderException.conflictWithoutStackTrace`로 writable stack trace를 끄고, gate 거절에만 적용
 - 통합시험 `gateRejectionLeavesNoWorkflowRowAndMakesNoRemoteCall`이 code `CONFLICT`, `getStackTrace()` 0건, workflow row 0, 원격 호출 0을 검증
 - 탐색 1회(40 threads, 시작 load1 6.40→끝 11.01): 완료 1,609.5/s, dropped 19.5%, p95 1,935ms, 앱 CPU 평균/최대 169/281%, fail_open 701, Hikari pending 21

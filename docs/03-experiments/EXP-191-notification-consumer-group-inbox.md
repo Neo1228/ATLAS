@@ -49,7 +49,7 @@
 ## 구성
 
 - 서버 분리: 앱 JVM 2대(`application`, `application-2`, HTTP + relay), consumer JVM 3대(`consumer-1~3`, consumer group만), PostgreSQL 18.6 1대, Kafka KRaft 3 broker(partition 12, RF 3, `min.insync.replicas` 2), Mailpit(실제 SMTP), Toxiproxy(SMTP 앞단 지연 주입), 같은 앱 이미지의 역할 분리
-- 데이터 소유: consumer JVM은 앱과 같은 PostgreSQL을 사용; 토큰 발급(`account_action_token`)과 계정 상태 확인이 account 데이터 소유 영역에 속해 별도 DB를 만들면 C1(데이터 소유권 분리) 없이 분산 transaction이 됨(ADR-0163); 따라서 분리 범위는 JVM과 consumer group
+- 데이터 소유: consumer JVM은 앱과 같은 PostgreSQL을 사용; 토큰 발급(`account_action_token`)과 계정 상태 확인이 account 데이터 소유 영역에 속해 별도 DB를 만들면 C1(데이터 소유권 분리) 없이 분산 transaction으로 전환(ADR-0163); 따라서 분리 범위는 JVM과 consumer group
 - 경로: outbox 행 → relay(앱 JVM) → `atlas.notification.events`(key accountId) → consumer group `atlas-notification-consumer` → inbox claim → 토큰 발급 + SMTP 전송 → inbox 완료 → offset commit. 감사: `domain_audit_event` → xmin 안전 cursor relay → `atlas.audit.events`(key aggregateId) → group `atlas-audit-consumer` → inbox 기록 → commit
 - 실패 경로: 재시도 3회(처음 포함, backoff 1초에서 두 배, 상한 10초), 재시도해도 같은 실패(깨진 payload, 없는 계정, 모르는 schemaVersion)는 즉시 `<topic>.dlq`, 다른 consumer가 처리 중인 이벤트(inbox 임대 30초)는 2초 간격으로 기다림. `session.timeout.ms` 10초, `heartbeat.interval.ms` 3초, `CooperativeStickyAssignor`
 - 기본값: relay와 consumer 모두 `atlas.notification.relay.enabled`, `atlas.notification.consumer.enabled` 기본 꺼짐. DB 알림 worker는 `atlas.account.notification.worker.enabled` 기본 켜짐
@@ -194,7 +194,7 @@
 - 호스트 load1 시작 값은 사용 run 전부 8 미만(7.27~7.99), 폐기 run 11건은 시작 load1 9.10~17.52
 - 폐기 run: dup 3건(11.06, 13.57, 9.10), rebalance 1건(10.03), burst 1건(17.43), broker 1건(15.19), peak 1건(11.85), saturate(thread 1) 4건(11.29, 13.11, 17.52, 12.83)
 - 규칙 밖 판단: peak-2는 호스트 load1 7.80(8 미만)이지만 VM load1이 8.72로 시작해 사용하고 표에 표시, peak-1(VM 2.17)만으로도 H4 판정 동일
-- run 사이 Mailpit, inbox, outbox는 `reset`으로 비움. stack 기동 직후 첫 run인 dup-1만 JVM warmup 구간 포함
+- run 사이 Mailpit, inbox, outbox는 `reset`으로 초기화; stack 기동 직후 첫 run인 dup-1만 JVM warmup 구간 포함
 
 | run | 내용 | 호스트 load1 시작 | VM load1 시작 | 결과 |
 |---|---|---|---|---|
@@ -259,7 +259,7 @@
 
 | 결함 | 증상 | 수정 |
 |---|---|---|
-| `warm-window.sh`의 계정 범위 | seed 50,000개에서 윈도 5의 시작 계정 50,401이 범위 밖이라 `report`가 지연 값을 내지 못해(`None`) 첫 워밍업이 중단 | 3 윈도마다 시작 계정을 되돌림(`48001 + ((n-1) % 3) * 600`, 48,001~49,800). 수정 뒤 8 윈도 모두 값 출력 |
+| `warm-window.sh`의 계정 범위 | seed 50,000개에서 윈도 5의 시작 계정 50,401이 범위 밖이라 `report`가 지연 값을 내지 못해(`None`) 첫 워밍업이 중단 | 3 윈도마다 시작 계정을 원복(`48001 + ((n-1) % 3) * 600`, 48,001~49,800). 수정 뒤 8 윈도 모두 값 출력 |
 | `scenario.sh rebalance`의 consumer-4 기동 | `ATLAS_APP_IMAGE`가 없으면 `compose up`이 이미지를 새로 빌드하려다 `/build/libs/atlas-application.jar not found`로 실패하고 출력이 `/dev/null`로 버려져 consumer-4 합류 0건 | 실행 중 consumer-1의 이미지를 읽어 `--no-build`로 기동. 수정 뒤 `assigned_lines_after_event` 16, JVM 3 → 2 → 3 |
 | README C-1 복귀 명령 | `$S compose c1 stop consumer-4`는 `consumer-scale` profile 없이 대상을 찾지 못하고, `up -d consumer-3`는 같은 빌드 실패 | 복귀 명령에 `ATLAS_APP_IMAGE`, `--profile consumer-scale`, `--no-build` 반영 |
 
@@ -416,12 +416,12 @@
 | E1 | [Confluent, How to choose the number of topics/partitions](https://www.confluent.io/blog/how-choose-number-topics-partitions-kafka-cluster/) | 공식(벤더 블로그). 저자 Jun Rao, 본문에 Kafka 공동 창시자로 소개. 2015년 글이라 현재 버전과 차이 가능 | consumer 쪽 병렬도는 소비하는 partition 수가 상한. 필요 partition 수는 `max(t/p, t/c)`(t 목표 처리량, p 단일 partition 생산 처리량, c 단일 partition 소비 처리량). consumer 처리량은 애플리케이션 로직 속도에 달려 있어 직접 측정 필요 | partition 12 유지(변경 0건). thread 3, 6, 12가 모두 12 이하라 partition 배정은 한계가 아닌 구간. c를 이 창에서 saturate로 직접 측정 |
 | E2 | [Apache Kafka 4.1 consumer configs](https://kafka.apache.org/41/configuration/consumer-configs/) | 공식 | `max.poll.interval.ms` 기본 300000(5분)이며 poll 간격이 넘으면 group이 rebalance. `max.poll.records` 기본 500. `heartbeat.interval.ms`는 `session.timeout.ms`보다 작게, 보통 1/3 이하 | 앱 설정(`max-poll-records` 20, session 10초, heartbeat 3초는 1/3)이 규칙 안이라 변경 0건. record 처리 평균 15~21 ms(2차 패널)이면 20건 poll은 약 0.3~0.4초로 300초의 0.1% 수준(계산) |
 | E3 | [AWS Builder Center, Partitions as the unit-of-parallelism](https://builder.aws.com/content/2duRpIpNka43t1kAKEufVqb79X5/apache-kafka-partitions-as-a-unit-of-parallelism) | 사설. 작성자 Anonymous 표기, 2024-03, 신뢰도 낮은 편이며 E1과 같은 구조의 산식 | `NUM_PARTITIONS = MAX(T/W, T/R)`(W 쓰기, R 읽기 처리량). 측정한 읽기 처리량은 비즈니스 로직 처리를 반영하지 않으므로 재량으로 쓰라고 경고 | saturate를 SMTP 전송과 inbox를 포함한 end-to-end로 측정(비즈니스 로직 포함) |
-| E4 | [Instaclustr, Kafka Parallel Consumer Part 1](https://www.instaclustr.com/blog/kafka-parallel-consumer-part-1) | 사설. 업체 엔지니어 Paul Brebner, 2023-04, 그래프 제시, 재현 코드 직접 확인 0건 | group당 consumer 수는 partition 수가 상한. Little's Law(Concurrency = Throughput x Time)가 consumer 수(동시성), 처리량, record 처리 시간의 관계를 줌 | 필요 thread N = λ x Tc를 계산 항목으로 둠(λ는 알림 130건/s) |
+| E4 | [Instaclustr, Kafka Parallel Consumer Part 1](https://www.instaclustr.com/blog/kafka-parallel-consumer-part-1) | 사설. 업체 엔지니어 Paul Brebner, 2023-04, 그래프 제시, 재현 코드 직접 확인 0건 | group당 consumer 수는 partition 수가 상한. Little's Law(Concurrency = Throughput x Time)가 consumer 수(동시성), 처리량, record 처리 시간의 관계를 제시 | 필요 thread N = λ x Tc를 계산 항목으로 배치(λ는 알림 130건/s) |
 | E5 | [Zalando, How to set an ideal thread pool size](https://engineering.zalando.com/posts/2019/04/how-to-set-an-ideal-thread-pool-size.html) | 사설. 회사 엔지니어링 블로그, 2019-04 | Brian Goetz 식 `threads = cores x (1 + wait time / service time)`와 Little's law `L = λ x W`로 병렬 worker 수와 목표 처리량의 관계를 계산 | thread를 늘려도 CPU가 먼저 포화하는지 판별하려고 saturate run의 consumer JVM CPU 사용 core 수를 컨테이너 `cpus`(1.0)와 함께 기록 |
 | E6 | [Marc Brooker, Telling Stories About Little's Law](https://brooker.co.za/blog/2018/06/20/littles-law) | 사설. AWS 엔지니어 개인 블로그, 2018, 분산 시스템 분야에서 널리 인용 | 평균 동시성 L = 도착률 λ x 체류 시간 W. 직접 관측이 어려운 capacity를 도착률과 지연에서 추정 | Tc 역산(Tc = thread 수 ÷ μ)과 필요 thread 수 계산의 근거 |
-| E7 | [Channel 기술 블로그, 카프카 파티션 개수 산정식 설계 여정](https://docs.channel.io/tech-blog/ko/articles/teh-kafka-parition-calculation-17439f55) | 사설. 국내 기업 엔지니어링 블로그, 기준값 측정 방법 서술 | `required_partitions = ceil(max(producer_peak / ingress_per_partition, consumer_requirement / egress_per_partition))`, `consumer_requirement = max(avg x (1 + consumer_down_time / catchup_time), peak)`. E1의 식을 리틀의 법칙과 같은 관점으로 해석 | consumer 정지 15초를 60초 안에 따라잡는 데 필요한 처리율 130 x (1 + 15/60) = 162.5건/s를 계산 항목으로 둠(따라잡기 60초는 이 문서의 가정) |
+| E7 | [Channel 기술 블로그, 카프카 파티션 개수 산정식 설계 여정](https://docs.channel.io/tech-blog/ko/articles/teh-kafka-parition-calculation-17439f55) | 사설. 국내 기업 엔지니어링 블로그, 기준값 측정 방법 서술 | `required_partitions = ceil(max(producer_peak / ingress_per_partition, consumer_requirement / egress_per_partition))`, `consumer_requirement = max(avg x (1 + consumer_down_time / catchup_time), peak)`. E1의 식을 리틀의 법칙과 같은 관점으로 해석 | consumer 정지 15초를 60초 안에 따라잡는 데 필요한 처리율 130 x (1 + 15/60) = 162.5건/s를 계산 항목으로 배치(따라잡기 60초는 이 문서의 가정) |
 | E8 | [우아한형제들, 카프카 컨슈머 동적 쓰로틀링 적용 사례](https://techblog.woowahan.com/20156) | 사설. 회사 기술 블로그, 운영 사례 | consumer를 수평 확장해도 의존하는 DB나 API 같은 외부 시스템 부하 확인 필요. 사례에서 마스터 DB CPU가 80% 이상이 되어 알람이 발생했고, consumer 그룹의 최대 처리량은 외부 시스템 자원 한계가 결정 | thread를 늘려도 같은 account DB와 SMTP를 쓰므로 run마다 PostgreSQL 컨테이너 CPU 사용량을 같이 기록 |
-| E9 | [Spring for Apache Kafka, Message Listener Containers](https://docs.spring.io/spring-kafka/reference/kafka/receiving-messages/message-listener-container.html) | 공식 | `container.setConcurrency(3)`이 `KafkaMessageListenerContainer` 인스턴스 3개를 만듦. concurrency가 1보다 크면 static membership의 `group.instance.id`에 `-n` 접미사 추가 | 앱의 `atlas.notification.consumer.concurrency`가 JVM당 thread 수. 총 thread는 JVM 3대 x concurrency(1, 2, 4) |
+| E9 | [Spring for Apache Kafka, Message Listener Containers](https://docs.spring.io/spring-kafka/reference/kafka/receiving-messages/message-listener-container.html) | 공식 | `container.setConcurrency(3)`이 `KafkaMessageListenerContainer` 인스턴스 3개를 생성. concurrency가 1보다 크면 static membership의 `group.instance.id`에 `-n` 접미사 추가 | 앱의 `atlas.notification.consumer.concurrency`가 JVM당 thread 수. 총 thread는 JVM 3대 x concurrency(1, 2, 4) |
 | E10 | [Confluent Parallel Consumer README](https://github.com/confluentinc/parallel-consumer) | 공식(Confluent 오픈소스) | partition 수를 늘리지 않고 단일 consumer 안에서 병렬도를 높이는 방식을 소개 | E1, E4의 "partition이 상한"은 기본 Java consumer 기준. 이번 범위(thread 12 이하, partition 12)에서는 미사용, partition 상한에 닿을 때의 후속 대안으로만 기록 |
 | E11 | [Debezium, Reliable Microservices Data Exchange With the Outbox Pattern](https://debezium.io/blog/2019/02/19/reliable-microservices-data-exchange-with-the-outbox-pattern/) | 공식(프로젝트 블로그). CDC 제품 쪽 이해관계 존재 | log 기반 CDC는 "polling 기반 방식과 달리" 낮은 오버헤드로 거의 실시간 이벤트를 캡처 | CDC 쪽 이점 주장이며 수치 제시 0건이라 비교 입력 아님. DB worker polling의 대안 후보로만 기록 |
 | E12 | [microservices.io, Polling publisher](https://microservices.io/patterns/data/polling-publisher.html), [Transaction log tailing](https://microservices.io/patterns/data/transaction-log-tailing.html) | 사설. 저자 Chris Richardson(저서 Microservices Patterns), 패턴 카탈로그 | polling은 모든 SQL DB에서 동작하고 단점은 이벤트를 순서대로 발행하기 까다로움. log tailing은 DB별 전용 솔루션이 필요하고 중복 발행 회피가 까다로우며 상대적으로 생소 | 두 방식의 단점을 모두 확인. 알림은 계정 단위 메일 1통이라 순서 요구 0건, 감사는 xmin cursor로 순서를 유지(ADR-0067) |
@@ -488,7 +488,7 @@
 | 2 | DB worker baseline(batch 500, poll 100 ms) | 3 | P0 | H9′-a, H9′-c, H9′-d |
 | 3 | DB worker saturate | 1 | P0 | H9c |
 | 4 | DB worker 출하 기본값 saturate(batch 20, poll 1초, 재기동 뒤 워밍업 0건) | 1 | P2 | 출하 기본값의 처리율 확인. 시간 부족 시 실행 0건 |
-| 5 | Kafka 경로 전환(thread 12), lag 0 대기, 부하 워밍업 | 1 | P0 | 이전 DB worker run이 쌓은 감사 행을 relay가 처음부터 읽으므로 비움 |
+| 5 | Kafka 경로 전환(thread 12), lag 0 대기, 부하 워밍업 | 1 | P0 | 이전 DB worker run이 쌓은 감사 행을 relay가 처음부터 읽으므로 초기화 |
 | 6 | Kafka peak(thread 12) | 1 | P0 | H9′-b, H9′-c, H9′-d |
 | 7 | Kafka saturate thread 12 | 1 | P1 | H5′ |
 | 8 | consumer thread 6 재기동, 부하 워밍업, saturate | 1 | P0 | H5′ |
@@ -671,14 +671,14 @@
 | T2 Kafka + 같은 DB | outbox → relay → Kafka → consumer JVM → SMTP | `postgres` | `postgres`(같은 DB) | 1창(P-c, P-d), 2창 통제군 |
 | T3 Kafka + 분리 DB(K-DB) | T2와 동일 | `postgres` | `postgres-c`(consumer 전용 컨테이너) | 2창 |
 
-- K-DB 구성(`compose.kdb.yaml`): `postgres-c`(1g, cpus 1.0)를 추가하고 consumer JVM 3대의 `ATLAS_DB_URL`만 `postgres-c`로 바꿈; 앱 코드와 migration 변경 0건. consumer JVM의 Flyway가 `postgres-c`에 같은 스키마를 만들고, consumer가 쓰는 `user_account` 데이터는 앱 DB에서 `pg_dump -a -t user_account`로 복사(consumer가 계정 데이터 사본을 소유한다는 가정이며 실제 운영의 계정 동기화 경로는 구현 0건)
-- 한계: 계정 사본은 시드 시점 정적 복사. consumer DB에 쓰는 표는 inbox, 토큰, 이력이며 `postgres-c`가 같은 호스트 CPU를 나눠 씀(cpuset 0-7 공유, 스택 cpus 합 9.0이 README 예산 8.0 초과)
+- K-DB 구성(`compose.kdb.yaml`): `postgres-c`(1g, cpus 1.0)를 추가하고 consumer JVM 3대의 `ATLAS_DB_URL`만 `postgres-c`로 변경; 앱 코드와 migration 변경 0건. consumer JVM의 Flyway가 `postgres-c`에 같은 스키마를 만들고, consumer가 쓰는 `user_account` 데이터는 앱 DB에서 `pg_dump -a -t user_account`로 복사(consumer가 계정 데이터 사본을 소유한다는 가정이며 실제 운영의 계정 동기화 경로는 구현 0건)
+- 한계: 계정 사본은 시드 시점 정적 복사. consumer DB에 쓰는 표는 inbox, 토큰, 이력이며 `postgres-c`가 같은 호스트 CPU를 나눠 사용(cpuset 0-7 공유, 스택 cpus 합 9.0이 README 예산 8.0 초과)
 - 외부 근거(열람 확인)
 
 | ID | 출처 | 유형과 신뢰 판단 | 확인한 내용 | 설정과 규칙에 미친 영향 |
 |---|---|---|---|---|
 | E31 | [Azure Architecture Center, Idempotent Consumer](https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer) | 공식 | Kafka를 포함한 대부분 broker는 at-least-once 전달. 키가 없으면 처리와 키 기록을 "single atomic operation"으로 하고 ack. 중복 제거 표지와 부수 효과를 "same transaction"에 쓰는 변형이 Inbox 패턴이며 producer 쪽 Transactional Outbox의 짝. 제3자 API 호출처럼 consumer의 DB 트랜잭션에 참여 못 하는 처리는 in-progress 기록 → 외부 호출 → completed. 중복 제거 표는 공유할 때 consumer 식별자와 메시지 식별자의 복합 키 | inbox는 consumer 쪽 DB에 두는 것이 원자성의 조건이고 원본 DB와 동일할 필요 0건. 이 앱은 이미 consumer 식별자 + `eventId` 복합 유일 제약과 in-progress(lease) → 완료 순서. SMTP는 참여 불가 부수 효과 |
-| E32 | [microservices.io, Idempotent Consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html) | 사설. 저자 Chris Richardson(저서 Microservices Patterns), 패턴 카탈로그 | 처리한 메시지 ID를 데이터베이스에 기록하는 방식으로 consumer를 멱등하게 만듦 | E31과 같은 방향. DB 위치 구분의 언급 확인 0건 |
+| E32 | [microservices.io, Idempotent Consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html) | 사설. 저자 Chris Richardson(저서 Microservices Patterns), 패턴 카탈로그 | 처리한 메시지 ID를 데이터베이스에 기록하는 방식으로 consumer를 멱등하게 구성 | E31과 같은 방향. DB 위치 구분의 언급 확인 0건 |
 | E33 | [event-driven.io, Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/) | 사설. 저자 Oskar Dudycz(Event Sourcing 도구 Marten 등 기여), 개인 기술 블로그 | 데이터 변경을 메시지 ID 저장과 같은 트랜잭션에서 하면 DB가 연산의 멱등성을 보장 | E31과 같은 방향. 두 DB에 걸친 경우의 설명 확인 0건 |
 
 - 열람 0건: outbox와 별도 소비자 DB의 inbox 설계를 직접 비교한 사설 글(위 3건은 inbox를 consumer 쪽 저장소에 둔다는 일반 설명이며, "원본 DB와 분리하면 무엇이 달라지는가"를 직접 다룬 문장은 확인 0건)
@@ -688,7 +688,7 @@
 |---|---|---|---|
 | K-a 지연·처리 | T3가 같은 도착률에서 T2와 같은 기준(ρ 0.7 이하, p99 10초 이하, 누락 0건)을 충족 | 2창 T2 peak 2 run(통제군)과 T3 peak 2 run, 각 알림 130건/s + 감사 100건/s 60초, T3의 ρ는 1창 `ksat`의 μ_k로 130 ÷ μ_k를 재사용(T3 단독 saturate 실행 0건) | 4 run 모두 p99 10초 이하, 누락 0건이면 충족. 한 run이라도 어긋나면 그 토폴로지 위반 |
 | K-b 중복 제거 | T3의 분리 DB가 중복 메일을 늘리는 정도 0건 | (1) `dup` 각 1 run(알림 1,000건 처리 뒤 같은 record 2회 재발행) (2) `relaykill` 각 1 run(peak 중 relay 앱 JVM `kill -9` → 같은 outbox 행 재발행 창), 중복 메일 수(`duplicate_mails`), consumer `failed` 건수 | `dup`은 메일 증가 0건이고 inbox `duplicate` 결과가 재발행 건수와 일치하면 ✓. `relaykill`은 T3의 `duplicate_mails`가 T2의 `duplicate_mails` 이하이고 누락 0건이면 "T3가 T2보다 중복을 늘리지 않음". 0건 초과는 `failed` 건수와 비교해 원인(SMTP 읽기 timeout 재시도 창 대 relay 재발행 창) 분리 |
-| K-c CPU | 분리 DB가 consumer JVM CPU를 바꿈 | T2 peak 2 run과 T3 peak 2 run의 알림 1,000건당 JVM CPU 합(앱 JVM 2대 + consumer JVM 3대) | 두 값의 차가 T2 두 run의 범위 이하이면 "차이 0건", 초과이면 방향만 기록. DB 컨테이너 CPU는 별도 열(`stack_cores`) |
+| K-c CPU | 분리 DB가 consumer JVM CPU를 변경 | T2 peak 2 run과 T3 peak 2 run의 알림 1,000건당 JVM CPU 합(앱 JVM 2대 + consumer JVM 3대) | 두 값의 차가 T2 두 run의 범위 이하이면 "차이 0건", 초과이면 방향만 기록. DB 컨테이너 CPU는 별도 열(`stack_cores`) |
 | 결론 규칙 | 어느 토폴로지에서 Kafka가 정당화되는가 | 1창과 2창 전부 | (가) T1이 기준 충족이면 "T1에서 Kafka 정당화 근거 0건"(1창 P-a, P-e). (나) T3가 기준과 K-b를 충족해도 T1 대비 같은 도착률에서 지연과 CPU 이점이 없으면 "분리 DB 자체가 Kafka의 지연과 처리 이점을 만들지 않음, 정당화 근거는 소유권 분리(consumer가 별도 서비스 또는 DB)에 한정". (다) T3가 K-b를 위반하면 "분리 DB에서 inbox가 효과 중복을 못 막는 창 확인", 이 경우 ADR-0169에 위반 건수를 추가. ADR-0067 조건 1은 "consumer가 다른 서비스 또는 DB 소속"이므로 K-DB는 조건 1을 구성으로 만족시킨 변형이며 이 실험은 그 변형이 추가 이점을 주는지의 측정 |
 
 - 규칙에 없는 분기는 결과 절에 "규칙 밖 판단"으로 기록
@@ -700,7 +700,7 @@
 
 1창 결과(아래 "재실행 4차 결과") 뒤, 2창 측정 전에 고정. 1창의 감사 제외 peak 3회가 다른 에이전트의 Testcontainers 컨테이너(호스트 load1 44.9~50.5)로 게이트 폐기되어 실행 0건이고, 감사 포함 peak는 호스트 load1 25.2에서 1 run
 
-- 2창에 같은 판정 규칙의 P-c, P-d를 다시 넣음: T2 peak를 감사 포함, 감사 제외, 감사 포함, 감사 제외 순으로 4 run. K-DB의 K-a 통제군 2 run과 같은 run을 씀(T2 감사 포함 2 run)
+- 2창에 같은 판정 규칙의 P-c, P-d를 다시 넣음: T2 peak를 감사 포함, 감사 제외, 감사 포함, 감사 제외 순으로 4 run. K-DB의 K-a 통제군 2 run과 같은 run을 사용(T2 감사 포함 2 run)
 - 1창의 감사 포함 1 run(p99 31.6초, 호스트 load1 25.2)은 오염으로 분류하고 P-c의 n에 합산 0건. 이 분류 규칙(호스트 load1 20 초과이면 시간 판정 제외)은 1창 결과를 본 뒤 고정한 값이라 규칙 밖 판단
 - P-e의 같은 창 DB worker x_db는 1창의 2 run(9.11, 6.31)으로 대체하고 2창에서 DB worker 재측정 0건. 두 창의 값을 섞은 비교라 창 효과 분리 0건을 한계로 표기
 - 시작 게이트: 3차와 동일. 단 DIRTY 원인이 다른 에이전트의 컨테이너인 경우 같은 셀을 재시도 3회까지 하고 그래도 안 되면 실행 0건
@@ -884,7 +884,7 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 | 3 | T2 peak 감사 포함 1 | 1 | P0 | 제한 0건 |
 | 4 | T2 peak 감사 제외 2 | 1 | P0 | 창 시작 20분 이후이면 시작하지 않고 실행 0건 |
 | 5 | T2 `relaykill` | 1 | P1 | 창 시작 22분 이후이면 시작하지 않고 실행 0건 |
-| 6 | consumer JVM 정지, DB worker 전환(`dbafter`), 부하 워밍업, baseline | 1 | P0 | 창 시작 25분 이후이면 5번을 건너뛰고 6번을 먼저 함(P0 우선) |
+| 6 | consumer JVM 정지, DB worker 전환(`dbafter`), 부하 워밍업, baseline | 1 | P0 | 창 시작 25분 이후이면 5번을 건너뛰고 6번을 먼저 수행(P0 우선) |
 
 - 창: 잠금 tag `c1`, `acquire c1 35`, 25분마다 `heartbeat`, 순번은 시나리오 B 다음, 끝나면 스택 down과 release
 - 무효와 폐기: 게이트 `DIRTY` 또는 `DISCARD`는 폐기 후 같은 셀 재시도(최대 3회), 계속 실패하면 실행 0건. 알림 요청 건수가 7,800건이 아니면 무효
@@ -961,7 +961,7 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 - ✗ Kafka consumer group의 기본 경로 승격 기각 유지(재실행 3차 갱신): 같은 도착률(알림 130건/s + 감사 100건/s)에서 DB worker baseline 3 run은 p99 0.14~0.16초, Kafka peak는 0.38초로 둘 다 SLO 가정(10초 이하)을 충족해 지연 동등, JVM CPU 합은 알림 1,000건당 Kafka 11.3 대 DB worker 2.6~4.8 core-초로 Kafka가 높고 probe p99도 79.3 ms 대 15.6~49.6 ms로 높아 Kafka 경로의 우위 근거 0건, ADR-0169 재검토 조건 중 산식 처리량 80% 이상은 thread 3, 6, 12 같은 창 3점에서 효율 0.74, 0.53(2차 101%는 한 점 우연)이라 불충족으로 정정, 승격 재논의 조건 불충족, 승격 실행 0건
 - ✓ 결정(가정) 옵트인 구현 유지(기본 꺼짐): 중복 이벤트 효과 0건(H1, n=3), poison이 partition을 막지 않음(H7, n=2), rebalance 중 중복 0건(H2, n=3, 재실행 갱신), provider 지연과 broker 1대 중지의 누락 0건(H6 n=2, H8)
 - ✓ 결정(가정) ADR-0102 outbox 기본 경로 유지(재실행 3차 보강): DB worker(batch 500, poll 100 ms, worker thread 2)의 처리율 341건/s, 알림 130건/s에서 ρ 0.38, 재검토 조건: 알림 요청이 약 240건/s(μ_db 341건/s의 0.7배)를 넘고 DB worker 지연 p99가 10초를 넘을 때
-- ✗ 출하 기본값 DB worker(batch 20, poll 1초, 재실행 4차 1창): μ 31.8~33.4건/s, 알림 130건/s에서 ρ 4.1(기준 0.7 이하)이라 위 ADR-0102 보강의 ρ 0.38은 batch 500, poll 100 ms 설정 한정. 출하 기본값을 바꾸는 결정은 범위 밖이라 후속(DB worker 설정 조정)으로 남김
+- ✗ 출하 기본값 DB worker(batch 20, poll 1초, 재실행 4차 1창): μ 31.8~33.4건/s, 알림 130건/s에서 ρ 4.1(기준 0.7 이하)이라 위 ADR-0102 보강의 ρ 0.38은 batch 500, poll 100 ms 설정 한정. 출하 기본값을 바꾸는 결정은 범위 밖이라 후속(DB worker 설정 조정)으로 분류
 - 감사 제외 Kafka run과 같은 창 CPU 재판정(재실행 4차): 실행 0건(게이트 폐기 3회), ADR-0169 재검토 조건 중 "감사 소비 비용을 뺀 비교"는 판정 0건, 2창 이월
 - 감사 제외 Kafka run과 같은 창 CPU 재판정(재실행 5차, 이슈 #1261): T2 감사 제외 2 run x 10.32, 6.06 core-초/1,000건 대 같은 창 DB worker 5.04로 불충족(감사 몫 3.6~43.4%, 부분 원인), 지연 p99 0.25~0.48초 대 0.19초로 동등, probe p99 Kafka 48.5~50.5 ms 대 37.7 ms, T2 `relaykill` 중복 메일 0건(n=1), 승격 재논의 조건 불충족, 승격 ✗ 유지
 - ✓ 결정(가정) Kafka 경로 Tc 14 ms(재실행 3차 thread 3 처리율 213건/s에서 역산, 가정 30 ms 교체), 재검토 조건: 실제 알림 SMTP provider 응답 시간 측정
@@ -1006,7 +1006,7 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 |---|---|---|---|
 | 폐기 기준 | 시작 호스트 load1 8 미만(최대 180초 대기, 못 넘기면 폐기, 종료코드 3) | (가) 스택 기동 전 호스트 load1 기준선 8 미만(`run-gate.sh pre`), (나) 시드 뒤 부하 워밍업(알림 40건/s와 감사 40건/s 15초 윈도 반복, 첫 윈도 폐기, 3 윈도 안정), (다) `scenario.sh` 시작 시 guard 종료코드 0과 스택 유휴 CPU 합이 VM CPU의 25% 미만, 못 넘기면 폐기(종료코드 3) | 폐기 11건(시작 9.10~17.52)의 원인(자기 스택 잔여 부하 대 호스트 부하)을 분리한 기록 0건 |
 | 워밍업 | 워밍업 기록 0건 | 부하 하에서 15초 윈도 반복, 첫 윈도 폐기, 3 윈도 p95 안정(범위 0.15 이하, 기울기 0.05/윈도 이하), 안정 판정의 범위값이 그 창의 A/A 노이즈 하한 | 고정 시간 대기는 부하가 없어 JIT, cache, connection pool 미가열 |
-| CPU throttle | 기록 0건 | run마다 컨테이너 `cpu.stat`의 `nr_throttled` 증가량 기록(`run-gate.sh end`), 비율 0.05 초과 시 THROTTLED 표기 | `--cpus`는 CFS quota라 throttle이 꼬리 지연을 만듦 |
+| CPU throttle | 기록 0건 | run마다 컨테이너 `cpu.stat`의 `nr_throttled` 증가량 기록(`run-gate.sh end`), 비율 0.05 초과 시 THROTTLED 표기 | `--cpus`는 CFS quota라 throttle이 꼬리 지연을 유발 |
 | CPU 분리 | SUT와 부하 생성기가 같은 CPU | SUT cpuset 0-7, 부하 생성기 cpuset 8-9 | 부하 생성기와 SUT의 CPU 경쟁 제거 |
 | 호스트와 VM load1 | 폐기 기준(호스트) | 기록만(결과 JSON의 `load1_start`, `vm_load1_start`, 새 `gate` 줄) | 위와 동일 |
 | 구현 | `scenario.sh`의 load1 반복문 | `run-gate.sh start` 호출, 폐기 시 JSON에 `gate_rc`와 `gate` 줄 | |

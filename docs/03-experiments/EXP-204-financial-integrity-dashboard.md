@@ -6,24 +6,24 @@
 
 ## 목적
 
-- 원장 의미 불변식 점검과 음수 seller payable 위험 gauge가 실제 Grafana 패널에서 값으로 보이는지 확인한다.
-- 설계 검토 문서의 서술을 추상 설명이 아니라 실행한 시나리오의 수치와 GUI 캡처로 뒷받침한다.
+- 원장 의미 불변식 점검과 음수 seller payable 위험 gauge가 실제 Grafana 패널에서 값으로 보이는지 확인
+- 설계 검토 문서의 서술을 추상 설명이 아니라 실행한 시나리오의 수치와 GUI 캡처로 뒷받침
 
 ## 환경과 조건
 
 - evidence stack tag: `ev-dominteg-1306`
 - 앱 이미지: `atlas-application:ev-4a22fd290082` (commit `4a22fd29`)
-- overlay: `load-tests/evidence/compose.domain-integrity.yaml` — ledger audit를 2초 뒤 시작해 5초 주기로 돌리고, payout risk metric 주기를 5초로 줄인다.
+- overlay: `load-tests/evidence/compose.domain-integrity.yaml` — ledger audit를 2초 뒤 시작해 5초 주기로 돌리고, payout risk metric 주기를 5초로 단축
 - 대시보드: `grafana/dashboards/atlas-domain-integrity.json` (`uid=atlas-domain-integrity`)
-- Grafana 공식 image renderer `/render/d-solo` 경로로 1800×520 PNG를 생성했다. 전체 화면 캡처나 합성 이미지는 사용하지 않았다.
-- 측정은 부하 테스트가 아니라 지표 표시 검증이다. 시각 창은 값이 있는 구간만 남기도록 `now-55s`부터 `now`까지로 잘랐다.
+- Grafana 공식 image renderer `/render/d-solo` 경로로 1800×520 PNG 생성; 전체 화면 캡처나 합성 이미지는 미사용
+- 측정은 부하 테스트가 아니라 지표 표시 검증; 시각 창은 값이 있는 구간만 남기도록 `now-55s`부터 `now`까지로 절단
 
 ## 시나리오
 
 `load-tests/evidence/seed.domain-integrity.sql`로 두 장부 상태를 넣는다. 모든 분개는 DB의 대차·append-only 가드를 통과한다.
 
-1. **음수 seller payable**: seller에 1,000원 capture 전표(clearing debit 1,000, payable credit 1,000)와 1,500원 refund 전표(clearing credit 1,500, payable debit 1,500)를 기록한다. refund reservation은 `POSTED` 1,500원으로 맞춘다. seller payable은 `1,000 - 1,500 = -500`원이다.
-2. **의미 불변식 위반**: `gross_amount_won=2`, fee 0 분개에 clearing debit 1과 platform fee credit 1을 기록한다. 대차 합계는 같지만 clearing 금액이 capture 금액과 다르다.
+1. **음수 seller payable**: seller에 1,000원 capture 전표(clearing debit 1,000, payable credit 1,000)와 1,500원 refund 전표(clearing credit 1,500, payable debit 1,500) 기록; refund reservation은 `POSTED` 1,500원으로 일치; seller payable은 `1,000 - 1,500 = -500`원
+2. **의미 불변식 위반**: `gross_amount_won=2`, fee 0 분개에 clearing debit 1과 platform fee credit 1 기록; 대차 합계는 같지만 clearing 금액이 capture 금액과 상이
 
 ## 실행 결과
 
@@ -71,7 +71,7 @@ load-tests/evidence/stack.sh down ev-dominteg-1306
 
 ## 해석과 한계
 
-- `CAPTURE_SPLIT_MISMATCH=1`은 DB 대차 제약이 아니라 별도 의미 점검이 잡아낸다. 대차 제약만으로는 capture 금액과 clearing 금액의 불일치를 알 수 없다는 사례다.
-- 음수 payable 위험 gauge는 판매자·계정 라벨을 싣지 않는다. Grafana 패널도 합계와 판매자 수만 보여준다.
-- 이 실험은 대시보드 표시와 점검 SQL 동작 확인이다. 운영 크기에서 audit 주기·비용이나 실제 정산 처리량을 측정하지 않았다.
-- 시나리오는 증거용 DB row 삽입이다. 실제 주문·환불 흐름 전체를 재현한 거래 실험은 기존 [EXP-179](EXP-179-refund-money-invariants.md)와 통합 시험이 담당한다.
+- `CAPTURE_SPLIT_MISMATCH=1`은 DB 대차 제약이 아니라 별도 의미 점검에서 검출; 대차 제약만으로는 capture 금액과 clearing 금액의 불일치를 알 수 없다는 사례
+- 음수 payable 위험 gauge는 판매자·계정 라벨 미포함; Grafana 패널도 합계와 판매자 수만 표시
+- 이 실험은 대시보드 표시와 점검 SQL 동작 확인; 운영 크기에서 audit 주기·비용이나 실제 정산 처리량 측정 미실시
+- 시나리오는 증거용 DB row 삽입; 실제 주문·환불 흐름 전체를 재현한 거래 실험은 기존 [EXP-179](EXP-179-refund-money-invariants.md)와 통합 시험 담당

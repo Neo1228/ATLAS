@@ -72,7 +72,7 @@
 
 - 8개 표본에서 클래스별 컨테이너 시작 8건이 2건으로 줄고 Gradle test task 시간이 15.5% 감소
 - 컨테이너 시작 수 감소는 테스트 JVM fork 수 2를 유지한 조건이므로 클래스별 컨테이너 제거 효과
-- template database clone은 SpringBootTest마다 반복되던 Flyway 59개 migration 실행을 줄임; migration 자체를 검증하는 테스트는 빈 database를 유지
+- template database clone은 SpringBootTest마다 반복되던 Flyway 59개 migration 실행 축소; migration 자체를 검증하는 테스트는 빈 database를 유지
 - 이 결과는 테스트 자원 절감이며 production 요청 처리량·지연 주장 0건
 
 ## 한계
