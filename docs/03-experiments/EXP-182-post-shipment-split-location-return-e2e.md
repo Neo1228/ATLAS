@@ -22,7 +22,7 @@
 
 ## 질문
 
-- [EXP-177](EXP-177-split-location-remote-e2e.md)은 출고 전 취소만 실제 스택으로 검증했고 출고 이후 경로를 한계로 남김
+- [EXP-177](EXP-177-split-location-remote-e2e.md)은 출고 전 취소만 실제 스택으로 검증했고 출고 이후 경로를 한계로 기록
 - ADR-0061의 근거: `OrderShipmentIntegrationTest`, fake location의 `RemoteReservationCheckoutIntegrationTest`, `LocationRestockServiceImplTest` 단위 테스트 한정
 - 질문: 실제 location runtime 2개와 실제 PayPal Sandbox에서 반품 restock이 출처 shipment의 location에만 도착하는가
 

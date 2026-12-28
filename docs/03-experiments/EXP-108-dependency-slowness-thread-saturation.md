@@ -391,7 +391,7 @@
 | 수정 후(실제) | 3 통과, 실패 0 |
 | M0: 변경 전 운영 코드(`PayPalRestClient`를 `HEAD` 원본으로) | 2 실패(1, 2번): 거절이 없어 대역이 2건을 받고 capture가 나감 |
 | M1: worker 스레드도 상한 대상 | 1 실패(3번) |
-| M2: 거절하면서도 호출을 먼저 보냄 | 2 실패(1, 2번) |
+| M2: 거절하면서도 호출을 먼저 전송 | 2 실패(1, 2번) |
 
 - 변이 복원: `cmp` 동일 확인
 - 기존 `atlas-payment` 시험: 통과(`:atlas-payment:test`)
@@ -488,7 +488,7 @@
 ### 칸 실행기와 매트릭스 (Python 약 200줄)
 
 - 인자: `<라벨> <느린 호출 도착률/s> <h(ms)> <반복 번호> [--fake-delay-ms N] [--mode delay|ok] [--kind webhook|loc] [--t-base 5] [--t-fault 25] [--t-post 15] [--cat-rate 20]`
-- 순서 1: 가짜 서버 `ok` 복귀 → 위치 칸이면 `order_inventory_reservation_workflow` 비움
+- 순서 1: 가짜 서버 `ok` 복귀 → 위치 칸이면 `order_inventory_reservation_workflow` 초기화
 - 순서 2: 앱 유휴 대기(3 s 간격 시작 호출 수 불변, busy ≤ 2, 처리 중 0)
 - 순서 3: 표집기와 k6 시작, 기준 구간 끝 지연 모드 전환
 - 순서 4: 장애 구간 끝 `ok` 복귀, k6 종료 대기, 가짜 서버 통계와 `uptime`, `measure-lock.sh status` 기록

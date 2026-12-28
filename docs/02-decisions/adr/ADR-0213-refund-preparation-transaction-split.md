@@ -8,7 +8,7 @@
 ## 문제
 
 - 환불 요청 transaction이 주문 환불 요청 저장과 함께 payment operation 준비와 settlement 예약을 호출해 세 도메인의 쓰기가 한 transaction에 결합
-- 이 구조에서는 payment 또는 settlement의 lock 대기, 장애, transaction rollback이 주문 환불 요청 저장을 함께 되돌림
+- 이 구조에서는 payment 또는 settlement의 lock 대기, 장애, transaction rollback이 주문 환불 요청 저장을 함께 rollback
 - 환불 provider 실행은 outbox와 Kafka event로 분리됐지만 준비 호출이 요청 transaction에 남아 분리 목적 미완성
 
 ## 결정

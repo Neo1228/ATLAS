@@ -53,6 +53,6 @@ RENDER_WIDTH=1500 RENDER_HEIGHT=520 RENDER_THEME=light load-tests/evidence/rende
 
 ## 한계
 
-- DLQ 소비·재처리 운영 API는 없다. DLQ topic 원문을 운영자가 확인하고 재발행한다.
-- 이 실험은 정상 이벤트 뒤 poison 이벤트가 있어도 consumer가 멈추지 않는지와 지표·캡처를 검증한다. 대용량 DLQ 부하나 보존 기간 정책은 측정하지 않았다.
-- 공유 FX 캐시의 실제 다중 replica 동시 요청은 단위 시험으로 검증했고 부하 측정은 하지 않았다.
+- DLQ 소비·재처리 운영 API 없음; DLQ topic 원문을 운영자가 확인하고 재발행
+- 이 실험은 정상 이벤트 뒤 poison 이벤트가 있어도 consumer가 멈추지 않는지와 지표·캡처 검증; 대용량 DLQ 부하나 보존 기간 정책은 미측정
+- 공유 FX 캐시의 실제 다중 replica 동시 요청은 단위 시험으로 검증, 부하 측정은 미실시

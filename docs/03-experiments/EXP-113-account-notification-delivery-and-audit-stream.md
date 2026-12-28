@@ -195,7 +195,7 @@
 - 제외: 클라이언트별 다른 SKU 행, 행 잠금 경합
 - run 전 `CHECKPOINT`
 - advisory lock 2개: 양쪽 동일하여 제외(비율 보수적 상향 방향)
-- WAL: run 앞뒤 `pg_current_wal_lsn()` 차이를 처리 건수로 나눔
+- WAL: run 앞뒤 `pg_current_wal_lsn()` 차이를 처리 건수로 나눈 값
 
 | # | 가설 | 반증 조건 | 지표 |
 |---|---|---|---|

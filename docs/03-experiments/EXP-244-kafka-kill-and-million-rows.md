@@ -8,7 +8,7 @@
 ## 변경
 
 - `FlywayRollbackReapplyIntegrationTest.rollbackReapplyKeepsManyLedgerRows`가 환경 변수 `ATLAS_ROLLBACK_JOURNALS`로 journal 수를 받도록 설정. 기본값은 50,000(entry 100,000), 100만 entry 실행은 500,000으로 지정
-- `load-tests/paypal-real-load/load-flow.mjs`와 `run-local.sh`에 `KAFKA_KILL=1` 추가: 정지 집합 컨테이너를 `docker stop -t 0` 대신 `docker kill`로 정지하고 같은 시점에 `docker start`로 다시 띄움. fault 이벤트 이름은 `fault:broker-killed`와 `fault:broker-started`, `brokerFault` 값은 `kill`
+- `load-tests/paypal-real-load/load-flow.mjs`와 `run-local.sh`에 `KAFKA_KILL=1` 추가: 정지 집합 컨테이너를 `docker stop -t 0` 대신 `docker kill`로 정지하고 같은 시점에 `docker start`로 재기동; fault 이벤트 이름은 `fault:broker-killed`와 `fault:broker-started`, `brokerFault` 값은 `kill`
 - `KAFKA_KILL=1`은 `KAFKA_BROKERS=3`에서만 허용
 
 ## 결과
@@ -27,7 +27,7 @@
 
 ## 한계
 
-- 100만 entry 시험은 기본 CI에 넣지 않고 환경 변수로만 돌림. CI 비용을 31초 늘리지 않기 위한 선택, 기본 CI는 10만 entry
+- 100만 entry 시험은 기본 CI에 넣지 않고 환경 변수로만 실행; CI 비용을 31초 늘리지 않기 위한 선택, 기본 CI는 10만 entry
 - 100만 entry 시험 1회, index 팽창과 VACUUM 뒤 상태는 실행 0건
 - Kafka kill은 non-controller broker 1대 20초 정지 1회, controller broker kill과 broker 2대 kill은 [EXP-245](EXP-245-kafka-controller-and-two-broker-kill.md)에서 관찰, 디스크 정지와 격리된 네트워크는 실행 0건
 - 시작 load1 14.44는 clean window 기준 8 초과, 시간 값은 맥락용

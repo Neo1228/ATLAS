@@ -47,7 +47,7 @@
 | 대안 | 결과 |
 |---|---|
 | 같은 expiry로 전체 batch를 계속 claim | batch 대기 시간 동안 lease 만료 가능으로 제외 |
-| lease 기간을 `batchSize × timeout`만큼 늘림 | takeover 200초(100×2초), 600초(100×6초), 30초 lease의 6.7–20배 |
+| lease 기간을 `batchSize × timeout`만큼 연장 | takeover 200초(100×2초), 600초(100×6초), 30초 lease의 6.7–20배 |
 | bulk claim 뒤 전체 batch를 병렬 executor로 처리 | bounded concurrency와 shutdown, backpressure 계약 추가. 도입 근거 부족 |
 | 한 workflow씩 atomic claim 후 즉시 처리 | claim transaction 증가, lease와 remote 시작 일치, 재실행 배제, 현재 선택 |
 

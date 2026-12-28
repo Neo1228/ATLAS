@@ -7,7 +7,7 @@
 ## 문제 정의
 
 - 로컬 Compose 공개 URL과 계정 메일 링크 URL 불일치
-- Compose stop 유예가 Spring graceful shutdown보다 짧음
+- Compose stop 유예가 Spring graceful shutdown보다 짧은 상태
 - 알림 outbox의 더 새로운 요청이 대기 중일 때 오래된 이벤트 차단 누락
 - Catalog Redis cache command timeout·실패 연결 재사용
 - Prometheus에 base Compose에 없는 PgBouncer exporter target과 DB를 보지 않는 readiness
@@ -17,7 +17,7 @@
 - `application.yml`의 메일 공개 URL은 `ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL:http://localhost:8080`; Compose는 `ATLAS_PUBLIC_BASE_URL=http://127.0.0.1:18080`만 전달.
 - Compose `application`에 `stop_grace_period` 0건. Docker 기본 stop timeout 10초, 앱 graceful 상한 30초.
 - `AccountRepository.replaceActionTokenForRequest`가 `account_action_token`의 최신 `requested_at`만 조회. outbox pending 행의 `requested_at` 미포함.
-- `CatalogCacheConfiguration`이 `RedisClient.create(String)`를 쓰고 timeout을 설정하지 않음. `RedisCatalogReadCache` 예외 시 connection을 닫거나 비우지 않음.
+- `CatalogCacheConfiguration`이 `RedisClient.create(String)`를 쓰고 timeout 미설정; `RedisCatalogReadCache` 예외 시 connection 종료·초기화 미수행
 - `observability/prometheus.yml`에 `pgbouncer-exporter:9127` job 존재, 해당 서비스는 Compose에 0건(ADR-0072 기록).
 - `application-observability.yml` readiness group 설정 0건.
 
@@ -61,9 +61,9 @@ docker run --rm --entrypoint promtool -v "$PWD/observability:/etc/prometheus:ro"
 
 ## 한계
 
-- 부하·장애 주입 재측정이 아니라 설정·복구 계약 테스트다.
-- 실제 Docker stop 중 in-flight 손실 0과 Redis 장애 복구 시간 분포는 별도 운영/부하 실측 대상이다.
-- PgBouncer exporter는 base scrape config에서 제외했다. 풀러 overlay는 이 저장소에 0건이며 운영에서 도입할 때 별도 exporter·scrape 설정이 필요하다.
+- 부하·장애 주입 재측정이 아니라 설정·복구 계약 테스트
+- 실제 Docker stop 중 in-flight 손실 0과 Redis 장애 복구 시간 분포는 별도 운영/부하 실측 대상
+- PgBouncer exporter는 base scrape config에서 제외; 풀러 overlay는 이 저장소에 0건이며 운영에서 도입할 때 별도 exporter·scrape 설정 필요
 
 ### Compose 메일 환경 변수 경계 검증
 

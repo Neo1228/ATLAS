@@ -44,7 +44,7 @@
 - actor: 컨트롤러가 `Principal.getName()`을 service에 전달
 - 프로필 검증 기록: `seller_payout_profile.verified_by`(현재 행), `seller_payout_profile_action`의 `PROFILE_VERIFIED`(actor, `profile_version`)
 - `verify`: `PENDING_REVIEW` → `ACTIVE`, `profile_version` +1, 새 버전 `PROFILE_VERIFIED` 행
-- `submit`: Seller의 수취 계정/국가 변경 시 버전 +1, `verified_by` 비움
+- `submit`: Seller의 수취 계정/국가 변경 시 버전 +1, `verified_by` 초기화
 - 지급 승인: `PayoutDispatchApprovalCommitService.approve` 1 트랜잭션에서 상태 전이/outbox(`settlement_payout_dispatch_outbox.profile_version` 묶음)/`PAYOUT_APPROVED` 행
 - 지급 승인: 검증자 미판독
 - account 모듈 보유: 사람별 `user_account`(PBKDF2 `DelegatingPasswordEncoder`) / `AuthAttemptLimiter` / 선택형 TOTP MFA(`account_mfa_secret`, D-084) / refresh family 폐기 / 계정 정지

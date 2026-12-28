@@ -154,7 +154,7 @@
 
 - Grafana 12.1.1 + 공식 image renderer, 대시보드 [`paypal-real-load.json`](../../load-tests/paypal-real-load/grafana/dashboards/paypal-real-load.json), 패널 7종
   - process 대기 행 수(PENDING), process 완료 행 수(DONE), 앱 gauge, HTTP 최대 지연, Hikari와 scrape `up`, FAILED 행 수, 표별 최종 상태 표
-  - 표 데이터는 postgres-exporter(2초 간격)로 DB를 직접 센 값이라 앱이 멈춰도 이어짐(DB pause 구간만 exporter도 끊김)
+  - 표 데이터는 postgres-exporter(2초 간격)로 DB를 직접 센 값이라 앱이 멈춰도 지속(DB pause 구간만 exporter도 중단)
 - 캡처 파일(로컬 작업 폴더의 exp233 결과 폴더, 저장소에 올리지 않음): `load2-pending.png`, `load2-done.png`, `load2-app-gauges.png`, `load2-http-max.png`, `load2-hikari-up.png`, `load2-failed.png`, `load2-final-state.png`
   - 같은 7종을 `dbpause2-`, `dbpause3-`, `dbpause4-`, `crash1-` 접두사로도 보관
 - 읽는 법: `load2-done.png`는 `checkout_payment_process` `DONE`이 주문 40건을 따라 계단 모양으로 올라가고 마지막에 환불 준비와 refund process가 13까지 오르는 그림, `dbpause2-hikari-up.png`와 `crash1-hikari-up.png`는 scrape `up`이 끊긴 구간이 장애 구간

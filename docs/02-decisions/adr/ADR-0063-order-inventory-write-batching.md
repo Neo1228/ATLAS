@@ -44,7 +44,7 @@
 |---|---|
 | Remote HTTP 호출 전체를 DB transaction 안에 수행 | connection/transaction 점유, 원격 성공 뒤 rollback 불일치 |
 | Location마다 독립 transaction으로 즉시 저장 | 복구는 단순하나 기존 DB commit 비용 감소 미확보. fresh all-pending 경로에서 대체 |
-| 여러 workflow 결과를 하나의 공통 transaction으로 묶기 | 개별 lease 만료와 부분 실패의 격리, rollback 범위 복잡으로 제외 |
+| 여러 workflow 결과를 하나의 공통 transaction 결합 | 개별 lease 만료와 부분 실패의 격리, rollback 범위 복잡으로 제외 |
 | Broker/outbox로 coordinator 결과 저장을 비동기화 | 같은 DB 상태 전이를 다른 consumer로 이동. 실측 병목 제거 근거 부족으로 보류 |
 
 ## 검증과 한계

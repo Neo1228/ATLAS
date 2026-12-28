@@ -64,7 +64,7 @@
 |---|---|
 | ADR-0163과 ADR-0179의 현재 결정 유지 | 사용자의 명시적 전환 요구와 충돌, P1 이후 작업 근거 부재 |
 | 즉시 11개 서비스와 11개 DB 분리 | 데이터 소유권, 공유 transaction, 이벤트 계약 기준선 부재로 dual write와 분산 consistency 위험 증가 |
-| Kafka 먼저 기본 켜기 | 기존 이벤트 경로의 shadow, 장애, rollback 검증 부재. shared transaction 잔존 상태에서 broker 추가는 장애 영역만 증가 |
+| Kafka 먼저 기본 활성화 | 기존 이벤트 경로의 shadow, 장애, rollback 검증 부재. shared transaction 잔존 상태에서 broker 추가는 장애 영역만 증가 |
 | 물리 DB 통합 고정 | 조건부 분리 요구와 충돌. 물리 개수는 조건표로 유연하게 결정 |
 | event sourcing 전면 도입 | 저장 원천 교체는 별도 ADR 수준. 이번 목표는 경계 간 상태 전파의 분산화 |
 

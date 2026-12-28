@@ -9,7 +9,7 @@
 | 대상 | 개선 전 | 개선 후 | 검증 |
 |---|---|---|---|
 | DLQ replay | 원본 partition을 잃고 key partitioner로 재발행, 조회 timestamp 없음 | 원본 partition 보존, 조회 응답 timestamp 포함 | `EventDeadLetterOperatorServiceTest`, `EventDeadLetterOperatorSecurityTest` |
-| schema 계약 | header와 payload 불일치를 소비 경계에서 검사하지 않음 | `EventEnvelopeHeaders`가 eventId·schemaVersion 일치 검사 | `EventEnvelopeHeadersTest`, consumer 계약 시험 |
+| schema 계약 | header와 payload 불일치를 소비 경계에서 검사 미실시 | `EventEnvelopeHeaders`가 eventId·schemaVersion 일치 검사 | `EventEnvelopeHeadersTest`, consumer 계약 시험 |
 | rebalance 관측 | 상품 consumer assigned/revoked 지표 없음 | rebalance counter·경고 로그 추가 | consumer 통합 시험 |
 | retry 경계 | blocking retry의 partition 정체·DLQ trade-off 문서 부재 | ADR-0188과 계약 표에 한계·후속 조건 기록 | 문서 대조 |
 
@@ -37,6 +37,6 @@
 
 ## 한계
 
-- 이번 조사는 코드·문서·계약 시험 보정이며 새 Kafka 부하·재분배 실험은 하지 않았다.
-- DLQ oldest-age Prometheus gauge와 retry-topic은 후속이다.
-- 외부 블로그 수치는 각 회사 환경의 경험이며 ATLAS 성능 한계로 인용하지 않는다.
+- 이번 조사는 코드·문서·계약 시험 보정이며 새 Kafka 부하·재분배 실험은 미실시
+- DLQ oldest-age Prometheus gauge와 retry-topic은 후속
+- 외부 블로그 수치는 각 회사 환경의 경험이며 ATLAS 성능 한계로 인용 금지

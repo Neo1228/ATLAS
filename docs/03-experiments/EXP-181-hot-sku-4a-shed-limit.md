@@ -20,7 +20,7 @@
 - 4a의 모든 요청은 `POST /api/internal/order-inventory/reservations`이고 이 경로는 `RoutePriorityPolicy`에서 CRITICAL
 - CRITICAL 클래스 한도 `atlas.load-shedding.critical-limit`(기본 8)은 300/s 조건의 EXP-172/174/175에서만 조정됐고 2,000/s 조건의 값은 문서 0건
   - EXP-172: 300/s, critical 12, host load 5.59~8.42에서 503이 59~4,230으로 흔들려 기본값 교체 근거 0건
-  - EXP-174: critical wait 20ms는 503을 오히려 늘림(기각 후보)
+  - EXP-174: critical wait 20ms는 503의 오히려 증가(기각 후보)
   - EXP-175: Tomcat 48 + critical 12도 host load 교락(5.91~11.82)
 
 ### 사전 등록 시점에 알고 있던 것
@@ -163,7 +163,7 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 | 조건 | 결론과 다음 행동 |
 |---|---|
 | 채택 기준 1~5 전부 만족하는 `c*` 존재 | 기본값을 좁게 변경: `application.yml`, `LoadSheddingProperties @DefaultValue`, compose 기본값, 운영 가이드, ADR-0157 표. 합계 40 불변식을 지키도록 나머지 클래스 한도도 함께 바꾸고 `LoadSheddingPropertiesTest`/`LoadSheddingConfigurationTest`를 새 의미에 맞춰 수정. 새 클래스 0건 |
-| 1(503 ≤ 0.1%)은 만족하나 P4 또는 P2 실패 | 한도 상향은 보호를 해침. 기본값 변경 0건. "한도 8은 보호"로 기록하고 W 감소나 경로별 한도를 후속으로 남김 |
+| 1(503 ≤ 0.1%)은 만족하나 P4 또는 P2 실패 | 한도 상향은 보호를 해침. 기본값 변경 0건. "한도 8은 보호"로 기록하고 W 감소나 경로별 한도를 후속으로 이월 |
 | 어떤 한도도 조건 1 미달 | 한도 레버만으로 503 ≤ 0.1% 불가(P1b 반증). 기본값 변경 0건. 측정 W_a와 Little 요구 동시성을 병기하고 후속(W_a 감소, Tomcat threads와 한도의 동시 상향, 비동기 수락)을 기록 |
 | H5c 지지(P3) + 스레드 고갈 신호 | 선택 F 팔(Tomcat 80)을 같은 방식으로 n=3 측정 |
 
@@ -246,13 +246,13 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 
 ### 실행 요약과 호스트 조건
 
-- 호스트 조건이 세 번 바뀌어 run 표를 셋으로 나눔(섞어 집계 0건)
+- 호스트 조건이 세 번 바뀌어 run 표를 셋으로 분할(섞어 집계 0건)
   - `조건 A`: aiops 31개 상시 실행, 게이트 host load1 < 6. 1차 15 run + 재실행 7 run(표 1)
   - `조건 B1`: aiops 0개, 게이트 host load1 < 6, 2차 블록 1, 2의 10 run(표 2), VM load1 기록 0건
   - `조건 B2`: aiops 0개, 게이트 VM load1 < 4 이고 host load1 < 12(사전 등록 이탈)
     - 블록 3~5, 재실행 포함 20 run(표 3). **판정은 이 표의 유효 run만 사용**
 - 판정 단위의 `유효`: 시작과 끝 load1 규칙 통과, k6 CPU 최대 < 95%, k6 요약 존재. 표의 `판정` 열에 폐기 사유 기재
-- 조건 5개 전부 유효 run n=3 확보(B2). A8, B16은 블록 3, 4의 4 run이 k6 CPU ≥ 95%로 폐기되어 재실행(`q7-*`) 4건으로 채움
+- 조건 5개 전부 유효 run n=3 확보(B2). A8, B16은 블록 3, 4의 4 run이 k6 CPU ≥ 95%로 폐기되어 재실행(`q7-*`) 4건으로 충원
 - 재고 불변식: 보고서가 있는 52 run 전부 `capacityConserved=true`, `notOversold=true`, nonterminal 0. Hikari timeout 0이 아닌 run은 2건(`r1-E36-0` 13건, `q1-D32` 1건)이며 둘 다 끝 load1 초과로 폐기된 run
 - 폐기 run 수: 표 1에서 전체 22 run 중 유효 n=3 판정에 쓸 수 있는 run은 B16 1, D32 3, E36 1건뿐(대부분 k6 CPU ≥ 95%). 표 2는 10 run 중 load1 규칙 통과 8건이나 k6 CPU까지 보면 팔별 n ≤ 1
 

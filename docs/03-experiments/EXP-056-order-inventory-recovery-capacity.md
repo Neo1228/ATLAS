@@ -37,7 +37,7 @@
 
 - **최종 matrix 실행**: 조합별 1회, 측정 행은 당시 JUnit XML `system-out`
 - **폐기 실행**: 첫 two-location 시도는 test worker 메모리 부족 시간 초과
-- **표 사용 조건**: MockWebServer request 기록 cell마다 비움
+- **표 사용 조건**: MockWebServer request 기록 cell마다 초기화
   - just-in-time claim·fixed due cutoff 적용 재실행만
 - **300-workflow 표**: 이전 probe revision historical baseline
   - workload와 worker 배치 상이, 직접 개선률 비교 불가

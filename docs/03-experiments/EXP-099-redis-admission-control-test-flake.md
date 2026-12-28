@@ -81,7 +81,7 @@
 - H4 예측: 0건
 - H4 결정: 컨테이너 미준비 원인으로 기각, WARN `RedisConnectionException`은 `ConnectedEvent` 뒤 연결 초기화 timeout, 추가 retry 미채택
 - H4 재검토: 재발 시 WARN 시각과 container healthy/connected timestamp를 XML·Docker inspect로 보존
-- H5 반증: 이웃을 붙인 조건의 실패율이 단독 조건 이하이고 호출 지연 분포도 이동미실시
+- H5 반증: 이웃을 붙인 조건의 실패율이 단독 조건 이하이고 호출 지연 분포도 미이동
 - H5 예측: 단독 조건과 동일(0~1%)
 - H5 결정: 기각 시 shard 구성 유지
 

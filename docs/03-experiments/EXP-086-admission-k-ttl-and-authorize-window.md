@@ -937,7 +937,7 @@ REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 | `SWEEP_MAX_REJOINS` | 2 | 구매자당 최대 재진입 횟수 |
 | `SWEEP_THINK_START_MEDIAN_S` | 10 | T1(알림 → `startCheckout`) 로그정규 중앙값(초). σ=0.6은 소스 상수 |
 | `SWEEP_THINK_PAY_MEDIAN_S` | 30 | T2(예약 → 제출) 중앙값(초) |
-| `SWEEP_WINDOW_SECONDS` | 600 | 앱 `atlas.checkout-window`(`PT<N>S`)와 harness의 주문 만료 대기를 함께 바꿈 |
+| `SWEEP_WINDOW_SECONDS` | 600 | 앱 `atlas.checkout-window`(`PT<N>S`)와 harness의 주문 만료 대기를 함께 변경 |
 | `SWEEP_SOLDOUT_REJOIN` | false | true이면 품절을 알게 된 구매자가 떠나지 않고 같은 재진입 규칙(확률, 최대 횟수)으로 새 key 재진입 |
 | `SWEEP_ABANDON_CANCEL_SHARE` | 0 | 시작 후 포기 구매자 중 T2 뒤에 `orders.cancel`을 호출하는 비율(slot과 재고가 그 시점에 반환됨) |
 | `SWEEP_START_LIMIT_SECONDS` | 0 | 양수: slot 획득 뒤 제한 초 내 미시작 ticket을 `releaseCheckoutSlot(CHECKOUT_WINDOW_EXPIRED)`로 반환, 분리 TTL 에뮬레이션(앱 한도 0) |

@@ -175,7 +175,7 @@ curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authoriz
 - 선택형 MFA endpoint: 인증된 account에서 `POST /api/auth/mfa/enroll`로 enrollment 시작, `/api/auth/mfa/enable`로 활성화, recovery code 10개 발급, `/api/auth/mfa/disable`로 해제
 - SMTP host, 자격 증명과 발신 주소는 [.env.example](../.env.example)의 환경 변수 참조
   - External `ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL`은 HTTPS 필수; HTTP는 loopback 개발 주소만 허용
-  - Compose처럼 `ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL`을 따로 주지 않으면 `ATLAS_PUBLIC_BASE_URL`을 메일 링크 기준 URL로 사용한다.
+  - Compose처럼 `ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL`을 따로 주지 않으면 `ATLAS_PUBLIC_BASE_URL`을 메일 링크 기준 URL로 사용
   - MFA 설정 전 `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY`에 `openssl rand -base64 32`로 생성한 32-byte key 설정; 평문 key, 메일 token은 로그나 저장소에 기록 금지
 - 사용자용 메일 화면 미구현. Client는 메일의 one-time token을 API 요청 body로 전달; token의 URL, access log 기록 금지
 
@@ -679,7 +679,7 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 - PR 관측 근거
   - 스택: 지정 commit 스택 기동, 장애 구간 Grafana 주석, 단일 패널 캡처
   - 계획: 로컬 pev2 실행 계획 이미지
-  - 게시: `evidence` 브랜치 게시, 기존 PR 본문 덧붙이기
+  - 게시: `evidence` 브랜치 게시, 기존 PR 본문 추가
   - 위치: [`load-tests/evidence/`](../load-tests/evidence/README.md)
 - 사고 대시보드: [`atlas-incident.json`](../grafana/dashboards/atlas-incident.json)
 - 사고 대시보드: [`atlas-incident.json`](../grafana/dashboards/atlas-incident.json)
@@ -1373,7 +1373,7 @@ payload는 `schemaVersion`으로 버전을 관리
 | `checksum-interval` | `PT30S` | 판매자별 대사 값 발행 간격 |
 | `audit-interval`, `audit-margin`, `audit-overlap` | `PT1M`, `PT60S`, `PT5M` | 원장 대 이벤트 로그 coverage audit |
 
-- 투영 JVM: 원본 앱과 같은 `Atlas-application` 이미지를 역할 설정으로 띄움(별도 모듈 없음)
+- 투영 JVM: 원본 앱과 같은 `Atlas-application` 이미지를 역할 설정으로 기동(별도 모듈 없음)
   - `atlas.settlement.projection.enabled=true`: 조회 API `/api/internal/settlement-projection/sellers/{id}/balance`, `period`와 Kafka consumer만 켬(기본 `false`)
   - `atlas.scheduling.enabled=false`: `@Scheduled` worker 전체를 끔
   - 투영 DB: `atlas.settlement.projection.datasource.url`, `username`, `password`(별도 PostgreSQL), schema는 `db/settlement-projection` Flyway 이력
@@ -1392,7 +1392,7 @@ payload는 `schemaVersion`으로 버전을 관리
   - `atlas.settlement.entry.event.unevented_entries`: 이벤트 없이 원장에 들어간 항목 수, 0이 아니면 트리거 꺼짐 또는 우회 삽입
   - 투영 JVM: `atlas.settlement.projection.lag`(항목 삽입부터 적용), `entries.duplicate`, `checksum.drift`
 - drift 발생 시: `settlement_projection_drift` 행의 판매자와 구간으로 원인 확인 후, 해당 판매자 항목을 원장에서 다시 `COPY`(투영은 파생 데이터라 원장에서 언제든 재생성)
-- 계약: topic payload `schemaVersion`(현재 1), consumer는 모르는 버전에서 멈춤. 필드 집합은 `SettlementEntryEventPayloadContractTest`
+- 계약: topic payload `schemaVersion`(현재 1), consumer는 모르는 버전에서 중단. 필드 집합은 `SettlementEntryEventPayloadContractTest`
 
 ## 공개 상품 검색 Redis read cache (선택)
 
@@ -1447,7 +1447,7 @@ B는 세대 키 유실 시 임의 양수에서 다시 시작한다. 단일 Redis
 - consumer: `consumer.bootstrap-servers`(`localhost:9092`), `topic`, `group-id`(`catalog-search`), `max-poll-records`(500)
 - 재색인 트리거: `service-token`(32자 이상). 앱 DB의 `product`를 전체 스캔해 재색인
 - 읽기 모델 JVM에는 `ATLAS_SCHEDULING_ENABLED=false`로 `@Scheduled` worker 전체를 끔(기본 `true`)
-- 검색 질의 전용 읽기 풀(선택, `atlas.catalog.search-read-pool.enabled`, 기본 `false`): `ProductServiceImpl.searchProducts` transaction만 별도 풀(`maximum-pool-size` 5, `connection-timeout` 500 ms)로 보냄. `url`이 비면 앱 DB와 같은 서버의 풀 분리, 값이 있으면 그 서버(streaming replica)
+- 검색 질의 전용 읽기 풀(선택, `atlas.catalog.search-read-pool.enabled`, 기본 `false`): `ProductServiceImpl.searchProducts` transaction만 별도 풀(`maximum-pool-size` 5, `connection-timeout` 500 ms)로 전송. `url`이 비면 앱 DB와 같은 서버의 풀 분리, 값이 있으면 그 서버(streaming replica)
 - 검색 SQL 변형: `atlas.catalog.search.stage-one-hits-known`(기본 `false`)이 `true`이면 단계 1의 겹침 수 재계산을 생략(결과 동일)
 - 계약: 이벤트는 같은 상품의 밀린 행을 최신 version 하나로 합쳐 전송하고, 읽기 모델은 version-gated upsert로 중복과 순서 역전을 흡수
 - 끄는 순서: relay와 읽기 모델 flag를 끄고 재시작. outbox 행은 `published-retention` 뒤 정리, Kafka의 이벤트는 보관 기간 뒤 만료
@@ -1490,7 +1490,7 @@ B는 세대 키 유실 시 임의 양수에서 다시 시작한다. 단일 Redis
 | `consumer.session-timeout`, `heartbeat-interval`, `max-poll-records` | `PT10S`, `PT3S`, `5` | rebalance 상한과 poll 크기. SMTP 직렬 처리 최악 시간과 max poll 안에 들어오게 작게 유지 |
 
 - 처리 순서: `event_inbox` claim, 토큰 발급과 SMTP 전송, inbox 완료, offset commit. `(consumer, event_id)` 유일 제약으로 중복 제거
-- Kafka publish 실패는 SMTP 시도 횟수를 소진하지 않고 outbox 행을 PENDING으로 되돌림([ADR-0196](02-decisions/adr/ADR-0196-failure-propagation-isolation.md))
+- Kafka publish 실패는 SMTP 시도 횟수를 소진하지 않고 outbox 행을 PENDING으로 복귀([ADR-0196](02-decisions/adr/ADR-0196-failure-propagation-isolation.md))
 - JVM 역할 분리: relay를 켠 JVM은 `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=false`로 DB 알림 worker를 꺼 같은 행을 둘이 가져가는 것 방지. consumer는 별도 JVM
 - 신호: `atlas.notification.relay.published`, `atlas.notification.relay.failures`, `atlas.notification.consumer.outcomes`, `atlas.notification.consumer.process`, `atlas.notification.consumer.end_to_end`, `atlas.domain.audit.relay.lag_events`, `atlas.domain.audit.relay.oldest_lag_seconds`, `atlas.domain.audit.relay.stalled_seconds`, `atlas.event.inbox.claimed`, `atlas.event.inbox.done`, `atlas.event.inbox.expired_leases`, `atlas.event.inbox.oldest_claimed_age_seconds`, `atlas.event.inbox.oldest_done_age_seconds`
 - DLQ `allowed-topics` 기본값: `atlas.settlement.ledger-entries,atlas.catalog.product-changes,atlas.notification.events,atlas.audit.events`
@@ -1522,7 +1522,7 @@ B는 세대 키 유실 시 임의 양수에서 다시 시작한다. 단일 Redis
 - claim 지연(T1, T2)
   - 지표: `atlas.queue.claim.duration{queue,outcome}`
   - 임계: `outcome=empty` p95가 100 ms(폴링 간격 1초의 10%)를 15분 넘게 초과
-  - 전환: 큐 표 정리, 배치 claim, LISTEN/NOTIFY 깨우기
+  - 전환: 큐 표 정리, 배치 claim, LISTEN/NOTIFY 호출
 - relay 정지(T4)
   - 지표: `atlas.order.inventory.event.relay.stalled_seconds`와 `lag_events` 두 값
   - 임계: `stalled_seconds`가 60초(`idle_in_transaction_session_timeout`) 초과
@@ -2108,7 +2108,7 @@ HTTP 진입에서 priority별 in-flight 상한을 적용한다. 상한을 넘으
 
 - Redis key: `atlas:load-shedding:global:<priority>`
 - lease score: request 시작 시각 + lease duration
-- release: token ZREM. breaker open 중에는 Redis를 호출하지 않고 TTL score 회수에 맡김
+- release: token ZREM. breaker open 중에는 Redis를 호출하지 않고 TTL score 회수에 위임
 - Redis 오류 시 connection을 버리고 다음 half-open probe/cooldown 뒤 새 연결을 사용
 - crash lease: TTL score 회수
 - fail-open=true: Redis 장애 시 local filter만 적용

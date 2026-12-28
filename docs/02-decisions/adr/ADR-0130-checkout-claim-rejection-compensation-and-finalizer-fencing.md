@@ -10,7 +10,7 @@
 - 정상 경로: 승인 뒤 원격 재고 claim `CLAIMED`일 때만 캡처
 - 이전 버전·늦은 webhook으로 캡처 선확정: `INVENTORY_CLAIM_PENDING` 잔류
 - `claim()`의 `REJECTED` 반환값만으로 재고 소멸 확정 불가
-  - 비재시도 원격 오류도 workflow를 `RESERVED`로 남김. 이후 claim 성공 여지
+  - 비재시도 원격 오류도 workflow를 `RESERVED`로 유지. 이후 claim 성공 여지
 - finalizer lease: `finalizer_lease_until`만 확인, 상태 쓰기에 owner 조건 부재
   - lease 만료 뒤 이전 owner 커밋 시 새 owner 쓰기 덮어쓰기 여지
 
@@ -51,7 +51,7 @@
 | `ClaimOutcome.REJECTED` 즉시 환불 | workflow `RESERVED` 잔류, 이후 claim 성공 여지 | 기각: 환불·재고 차감 동시 발생 |
 | `OrderRefundService.refund` 재사용 | PAID·fulfillment 요구, 보상 주문 부적합 | 기각: 별도 prepare 경로 |
 | 새 checkout 상태와 보상 table | 상태 전이, migration, 운영 도구 증가 | 기각: 기존 상태와 refund 행 재사용 |
-| 보상 실패 시 checkout 닫기 | 미환불 금액 은폐 | 기각: pending·WARN 유지 |
+| 보상 실패 시 checkout 종료 | 미환불 금액 은폐 | 기각: pending·WARN 유지 |
 | finalizer 상태 쓰기 전 owner 확인 | lease 만료 뒤 늦은 쓰기 차단 | 채택 |
 
 ## 결과와 한계

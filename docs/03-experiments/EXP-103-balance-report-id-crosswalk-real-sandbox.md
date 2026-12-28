@@ -66,7 +66,7 @@
 | H3 | Sandbox capture 건 n≥5별 Transaction Search `transaction_id` == capture `id` | n건 중 1건이라도 capture ID와 같은 `transaction_id` 기록 부재 | 일치 건수/n, 기대 5/5(0건 반증이면 규칙 상한 3/n) | 일치 시 `Sale: Record ID == capture_id` ID 쪽 교차 검증 |
 | H4 | 부분/전액 환불 n≥5 각각의 환불 `transaction_id` == 환불 응답 `id`, 원 거래 참조(`paypal_reference_id`, 형식 `TXN`) == capture `id` | 1건이라도 두 값 불일치 또는 참조 부재 | 일치 건수/n, 기대 5/5 | 일치 시 `Refund` 행 규칙(Record ID == refund_id, Related == capture_id) |
 | H5 | 음성 통제: 조작 ID(capture ID 마지막 글자 변경)와 Order ID의 `transaction_id` 불일치, 매처 `UNMATCHED` | 조작 ID나 Order ID의 기록 일치 | 일치 건수, 기대 0 | 0이 아니면 탐지기 미탐지로 규칙 수정 |
-| H6 | 파서의 공식 샘플 CSV 전체 무오류 파싱, 수수료/순액 열의 값 있는 행 채움 | 파싱 실패 또는 수수료/순액 전 행 null | 읽은 행 수와 수수료/순액 non-null 행 수, 기대: 읽기 성공, non-null > 0 | 거짓이면 헤더 이름 수정, 테스트 + 변이 검증 |
+| H6 | 파서의 공식 샘플 CSV 전체 무오류 파싱, 수수료/순액 열의 값 있는 행 존재 | 파싱 실패 또는 수수료/순액 전 행 null | 읽은 행 수와 수수료/순액 non-null 행 수, 기대: 읽기 성공, non-null > 0 | 거짓이면 헤더 이름 수정, 테스트 + 변이 검증 |
 | H7 | 샘플 CSV의 `Refund/Non-Referenced`, `Fees/*` 행의 매처 `MATCHED` 미성립, 이유 있는 `UNMATCHED`(오탐 0) | 이 행 중 1건이라도 `MATCHED` | `MATCHED` 건수, 기대 0 | 0이 아니면 매처 수정 |
 
 ## 통제

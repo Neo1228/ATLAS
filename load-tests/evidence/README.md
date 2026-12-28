@@ -21,7 +21,7 @@ PR·이슈 본문에 장애 구간과 수정 효과를 실제 도구 화면(Graf
 - **JDK 25**: `JAVA_HOME` 설정
 - **git, curl, python3**: 스크립트 실행
 - **Chrome**: EXPLAIN 이미지 캡처
-- **gh, node**: PR 본문 덧붙이기
+- **gh, node**: PR 본문 추가
 
 ```sh
 export JAVA_HOME=<JDK 25 경로>
@@ -219,7 +219,7 @@ load-tests/evidence/publish.sh 721 out/hikari-before.png out/hikari-after.png
   - `EVIDENCE_REMOTE`(origin), `EVIDENCE_BRANCH`(evidence)
 - **게시 전 검수**: 이미지 직접 열람, 도구 화면이 아닌 합성 그림은 도구 캡처로 재생성
 
-## 7. 기존 PR 본문에 덧붙이기
+## 7. 기존 PR 본문에 추가
 
 ```sh
 DRY_RUN=1 load-tests/evidence/append-pr-section.sh 721 section.md   # 검사만

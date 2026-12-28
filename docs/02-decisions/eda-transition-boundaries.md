@@ -95,7 +95,7 @@ P0의 `DB 소유권`은 table 소유권과 datasource scope 소유권을 뜻한�
 
 ## rollback과 중단 기준
 
-- P0 산출물은 문서, baseline, audit script, guard test만 변경. production `application.yml` 기본값, Flyway migration, Kafka relay와 consumer 기본값, API 응답 계약 변경 시 P0 범위 위반으로 되돌림
+- P0 산출물은 문서, baseline, audit script, guard test만 변경. production `application.yml` 기본값, Flyway migration, Kafka relay와 consumer 기본값, API 응답 계약 변경 시 P0 범위 위반으로 원복
 - P1 shadow 불일치 1건 이상, consumer lag 또는 DLQ age 기준 초과, 중복, 역전, 재시작 위반 1건 이상 시 해당 경로 승격 중단과 rollback
 - P2 공유 transaction 0 미달, 중복 capture 또는 refund, 원장 불일치, 주문 invariant 위반 1건 이상 시 해당 경계 cutover 중단
 - P3 물리 분리 비용이 측정 이득보다 크거나 운영 인력 부족 시 통합 상태 유지와 schema, role 분리 대체. 분리 결정 번복 시 rollback 절차와 데이터 소유권 이관 함께 기록

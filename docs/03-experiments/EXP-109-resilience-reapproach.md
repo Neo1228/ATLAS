@@ -954,7 +954,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - 제어 API 3: `GET /calls`(호출별 JSON 줄)
 - 호출 줄 열: 서버; 도착 시각; 연산; 대기 s; 서비스 s; 결과 `ok|aborted|shed|err503|hang|dropped_dead`
 - `mode=hang`: 연결 수락, 3,600 s 무응답
-- `mode=refuse`: 수신 소켓 닫기
+- `mode=refuse`: 수신 소켓 닫힘
 - `err`: 서비스 전 503 확률
 
 ### 시나리오와 매개변수
@@ -966,7 +966,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - `hang`: 장애 구간 `mode=hang`
 - `flap`: `mult=8`·`mult=1` 5 s씩 두 번(5~10 s, 15~20 s 느림)
 - `brown`: `err=0.3`, `mult=3`
-- `refuse`: 장애 구간 수신 소켓 닫기
+- `refuse`: 장애 구간 수신 소켓 닫힘
 - 위치 `locslow`: 장애 구간 `delay_ms=5000`(읽기 상한 2 s, h = 2 s), worker 64, 대기열 256
 - 앱(칸마다 새 JVM, `-Xms1g -Xmx1g`): `atlas.payment.provider=paypal`, PayPal·Frankfurter 기준 URL 모두 가짜 서버, `ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true`
 - 인증 제한: `ATLAS_AUTH_THROTTLE_*_LIMIT=1000000`(구매자 로그인 180건, 한 출처)

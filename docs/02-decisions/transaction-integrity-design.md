@@ -11,13 +11,13 @@
 ### 외부 사례: 불변 원장과 coherence
 
 - **Stripe Ledger**: 실제 자금 이동을 불변 event와 double-entry ledger로 기록하고, 차변·대변 균형으로 누락·중복을 검증하며, 외부 보고와 대조한다.[^stripe-ledger]
-- **Monzo**: 결제 lifecycle에서 잘못된 상태를 잡는 coherence check를 SQL과 event-driven service로 구현하고, reconciliation으로 외부 사실과 내부 상태를 대조한다. coherence check만으로는 부족해 monitoring·alerting과 함께 쓴다고 설명한다.[^monzo-payments]
+- **Monzo**: 결제 lifecycle에서 잘못된 상태를 잡는 coherence check를 SQL과 event-driven service로 구현하고, reconciliation으로 외부 사실과 내부 상태 대조; coherence check만으로는 부족해 monitoring·alerting과 함께 사용한다는 설명[^monzo-payments]
 
 이 문제가 일반 CRUD와 다른 지점은 세 가지다.
 
-1. 돈이 움직인 사실과 잔액을 같은 값으로 두면 오류 정정이 불가능하다. 전표는 추가만 되고 잔액은 파생돼야 한다.
-2. 한 테이블의 합이 맞아도 업무 의미가 맞지 않을 수 있다. 예를 들어 차변·대변 합은 같지만 clearing 금액이 capture 금액과 다를 수 있다.
-3. 장애 중에는 "돈이 나갔는지 모르는" 상태가 생긴다. 실패 확정과 결과 미확정을 구분해야 한다.
+1. 돈이 움직인 사실과 잔액을 같은 값으로 두면 오류 정정 불가; 전표는 추가만 되고 잔액은 파생 필요
+2. 한 테이블의 합이 맞아도 업무 의미가 맞지 않을 가능성 있음; 예를 들어 차변·대변 합은 같지만 clearing 금액이 capture 금액과 상이 가능
+3. 장애 중에는 "돈이 나갔는지 모르는" 상태 발생; 실패 확정과 결과 미확정 구분 필요
 
 ### ATLAS 해법: 전표 가드와 점검
 
@@ -25,7 +25,7 @@
 |---|---|---|
 | 전표 추가만 허용 | `settlement_journal`·`settlement_entry`에 append-only 트리거, 차변·대변 합계 deferred 제약, 소유자 XOR 제약 | [ADR-0011](adr/ADR-0011-gross-capture-settlement-ledger.md), [ADR-0100](adr/ADR-0100-settlement-ledger-guards.md) |
 | 장부와 업무 의미 일치 | 읽기 전용 `ledger-audit.sql`의 18개 점검(분개 불일치, capture/refund split, refund reservation, checkout allocation, payout 분개, checkpoint drift 등) | `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`, `SettlementLedgerAuditService` |
-| 판매자 잔액의 깊이 제한 | `settlement_seller_balance_checkpoint`와 cursor로 마감 행 뒤의 꼬리만 합산. 시도 사이 마감이 움직이면 다시 읽는다 | [ADR-0104](adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), `SettlementPayoutRepository.negativePayableExposure` |
+| 판매자 잔액의 깊이 제한 | `settlement_seller_balance_checkpoint`와 cursor로 마감 행 뒤의 꼬리만 합산. 시도 사이 마감이 움직이면 다시 조회 | [ADR-0104](adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), `SettlementPayoutRepository.negativePayableExposure` |
 | 외부 provider와 대조 | PayPal report와 내부 원장을 대조하고, 차이는 `reconciliation_finding`으로 남겨 운영자가 원인·조치를 기록 | [ADR-0033](adr/ADR-0033-paypal-balance-report-reconciliation-history.md), [ADR-0119](adr/ADR-0119-provider-truth-reconciliation-and-pull.md), [ADR-0135](adr/ADR-0135-reconciliation-finding-operator-review.md) |
 | 증거 보관 | 원장 지속성·잠금·환불 불변식 실험과 GUI 대시보드 | [EXP-111](../03-experiments/EXP-111-ledger-integrity-durability.md), [EXP-179](../03-experiments/EXP-179-refund-money-invariants.md), [EXP-204](../03-experiments/EXP-204-financial-integrity-dashboard.md) |
 
@@ -39,7 +39,7 @@
 
 Marketplace는 환불·분쟁·조정이 이미 지급한 돈을 뒤집을 때 판매자 잔액을 음수로 만들 수 있다.
 
-- **Stripe Connect risk management**: 환불·분쟁 같은 negative transaction이 connected account 잔액을 음수로 만들 수 있고, negative balance 책임은 플랫폼 또는 Stripe 통합에 따라 달라진다. Stripe는 외부 계좌 자동 출금 또는 platform reserve로 음수 금액을 상계한다.[^stripe-negative]
+- **Stripe Connect risk management**: 환불·분쟁 같은 negative transaction이 connected account 잔액을 음수로 만들 수 있고, negative balance 책임은 플랫폼 또는 Stripe 통합에 따라 상이; Stripe는 외부 계좌 자동 출금 또는 platform reserve로 음수 금액 상계[^stripe-negative]
 - **Stripe Connect balances**: available과 pending을 구분하고, 지급과 환불이 잔액에 반영되는 시점을 분리한다.[^stripe-balances]
 - **Stripe refunds**: 환불은 원래 결제의 수수료·전송금액과 부분 환불 비율에 따라 달라지며, 플랫폼과 판매자 부담을 별도로 다룬다.[^stripe-refunds]
 - **Stripe funds segregation**: separate charges and transfers에서 지정된 자금을 추적·할당하는 기능을 제공한다.[^stripe-segregation]
@@ -48,11 +48,11 @@ Marketplace는 환불·분쟁·조정이 이미 지급한 돈을 뒤집을 때 �
 
 | 문제 | ATLAS 구현 | 확인 근거 |
 |---|---|---|
-| 환불·분쟁이 지급 가능 금액을 줄임 | capture 전표와 refund 전표를 분리하고 `SELLER_PAYABLE`의 부호 있는 합으로 잔액을 계산 | [ADR-0011](adr/ADR-0011-gross-capture-settlement-ledger.md), [ADR-0111](adr/ADR-0111-provider-originated-refunds-and-disputes.md) |
-| 지급 전에 예약·보류 반영 | payout 요청은 pending payout·refund reservation·hold·분쟁 금액을 차감하고, 음수면 지급을 거절한다 | [ADR-0052](adr/ADR-0052-settlement-fee-reserve-payout.md), [ADR-0115](adr/ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md), [ADR-0116](adr/ADR-0116-chargeback-credit-back-refund-race-and-dispute-hold-read-cost.md) |
+| 환불·분쟁이 지급 가능 금액을 축소 | capture 전표와 refund 전표를 분리하고 `SELLER_PAYABLE`의 부호 있는 합으로 잔액을 계산 | [ADR-0011](adr/ADR-0011-gross-capture-settlement-ledger.md), [ADR-0111](adr/ADR-0111-provider-originated-refunds-and-disputes.md) |
+| 지급 전에 예약·보류 반영 | payout 요청은 pending payout·refund reservation·hold·분쟁 금액을 차감하고, 음수면 지급 거절 | [ADR-0052](adr/ADR-0052-settlement-fee-reserve-payout.md), [ADR-0115](adr/ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md), [ADR-0116](adr/ADR-0116-chargeback-credit-back-refund-race-and-dispute-hold-read-cost.md) |
 | 판매자 판매 중지·보류 | 정지·폐쇄 판매자의 판매를 막고 지급을 보류 | [ADR-0112](adr/ADR-0112-seller-suspension-stops-sales-and-holds-payouts.md) |
 | 음수 잔액 관측 | 판매자·계정 라벨 없이 음수 잔액 판매자 수와 금액 합계를 gauge로 제공 | `PayoutRiskMetrics`, [EXP-204](../03-experiments/EXP-204-financial-integrity-dashboard.md) |
-| 운영자 통제 | payout 승인·보류·재시도·조사 결정에 사람 신원과 maker-checker 절차를 둔다 | [ADR-0078](adr/ADR-0078-payout-operator-controls-production-gate.md), [ADR-0092](adr/ADR-0092-payout-operator-person-identity-and-maker-checker.md) |
+| 운영자 통제 | payout 승인·보류·재시도·조사 결정에 사람 신원과 maker-checker 절차 적용 | [ADR-0078](adr/ADR-0078-payout-operator-controls-production-gate.md), [ADR-0092](adr/ADR-0092-payout-operator-person-identity-and-maker-checker.md) |
 
 **ATLAS 구현 특징**은 음수 잔액을 단순 오류로 숨기지 않고, 지급 가능 금액 계산·보류 사유·운영자 결정·감사 기록으로 분리한 점이다. 판매자별 잔액을 전체 이력 없이 계산하기 위해 checkpoint와 꼬리 재읽기로 깊이를 제한한다.[ADR-0104](adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)
 
@@ -82,7 +82,7 @@ Monzo는 payment lifecycle에서 잘못된 상태를 잡는 coherence check를 �
 
 ### 외부 사례: 전환 보정 API
 
-- **Google Ads conversion adjustments**: 전환 값이나 발생 시각을 바로잡는 restatement와 이미 기록한 전환을 제거하는 retraction을 별도 adjustment로 보낸다. 원래 전환을 수정하지 않고 보정 이력을 쌓는 API 모델이다.[^google-adjustments]
+- **Google Ads conversion adjustments**: 전환 값이나 발생 시각을 바로잡는 restatement와 이미 기록한 전환을 제거하는 retraction을 별도 adjustment로 전송; 원래 전환을 수정하지 않고 보정 이력을 쌓는 API 모델[^google-adjustments]
 
 ### 현재 구현과 남은 경계
 
@@ -94,11 +94,11 @@ ATLAS는 클릭 attribution token을 장바구니·주문 항목에 전파하고
 
 ## 5. 외부 사례와 ATLAS 구현의 차이
 
-- ATLAS는 단일 PostgreSQL과 modular monolith를 유지한다. Stripe Ledger 같은 별도 ledger 서비스나 외부 ledger API를 운영하지 않는다.
-- 대차 불변식은 DB 제약으로 강제하지만, 의미 불변식은 읽기 전용 점검으로 분리한다. 점검 실패가 자동으로 원장을 고치지 않는다.
-- 음수 잔액은 플랫폼 대출·외부 출금 없이 지급 보류와 이후 수입 상계로 통제한다.
-- provider 호출 중단·재시도는 full jitter와 retry budget으로 제한하고, 결과 미확정 상태를 명시적으로 남긴다.
-- 광고 전환은 `PAID` 시점 집계까지만 구현했고, 사후 보정은 원 전환을 덮어쓰지 않는 adjustment 모델로 설계 중이다.
+- ATLAS는 단일 PostgreSQL과 modular monolith 유지; Stripe Ledger 같은 별도 ledger 서비스나 외부 ledger API를 운영 제외
+- 대차 불변식은 DB 제약으로 강제하지만, 의미 불변식은 읽기 전용 점검으로 분리; 점검 실패가 자동으로 원장 수정 금지
+- 음수 잔액은 플랫폼 대출·외부 출금 없이 지급 보류와 이후 수입 상계로 통제
+- provider 호출 중단·재시도는 full jitter와 retry budget으로 제한하고, 결과 미확정 상태를 명시적으로 기록
+- 광고 전환은 `PAID` 시점 집계까지만 구현했고, 사후 보정은 원 전환을 덮어쓰지 않는 adjustment 모델로 설계 중
 
 ## 참고
 

@@ -235,7 +235,7 @@
 | H7 burst 300/s 60 s | 판정 입력 0건 | burst run 0건 |
 | H8 C1 | ✗(불성립) | 아래 C1 절 |
 
-- (d) X3의 stuck 520은 `drain_s`(수렴 대기 뒤 추가 120 s 동안 비종료 0 도달 시각)를 넣기 전의 run이라 영구 stuck인지 느린 수렴인지 구분 불가, 같은 조건 재실행 1건(진단 run, 표 제외)은 stuck 0, `T_conv` p95 34.2 s로 수렴, 원인 확정 불가(부하 포화(해당 run 지연 p50 122 s, 완료 saga 679/1,199)와 (d)의 X3 경로 결함의 분리 불가). 판정 규칙은 stuck 1건 이상이면 `✗`이므로 `✗`로 둠(재검토 조건은 범위 밖 결정 표)
+- (d) X3의 stuck 520은 `drain_s`(수렴 대기 뒤 추가 120 s 동안 비종료 0 도달 시각)를 넣기 전의 run이라 영구 stuck인지 느린 수렴인지 구분 불가, 같은 조건 재실행 1건(진단 run, 표 제외)은 stuck 0, `T_conv` p95 34.2 s로 수렴, 원인 확정 불가(부하 포화(해당 run 지연 p50 122 s, 완료 saga 679/1,199)와 (d)의 X3 경로 결함의 분리 불가). 판정 규칙은 stuck 1건 이상이면 `✗`이므로 `✗`로 판정(재검토 조건은 범위 밖 결정 표)
 - 보상 경로: `COMPENSATED` saga 합 1,083건(20 run, (a) 340건), 순 효과가 0이 아닌 saga(`comp_bad`) 0건, 재고 누수(`stock_leak`)는 (d) X3의 stuck run 519(stuck 520 중 예약만 반영된 saga)를 제외한 19 run에서 0건. 거절 saga(5%)의 capture 거절 → 재고 복원 경로와 "승인 후 서비스 kill 시 보상 완결"(X3, X11)이 (a), (c)에서 stuck 0, `comp_bad` 0
 
 ### C1 재판정(saga 세 서비스)
@@ -264,7 +264,7 @@
 | (d) outbox+inbox | ✗ | X3 stuck 520(1 run, 같은 조건 재실행 2 run은 0), `T_conv` p95 (a)의 2.5~12.1배(증거 run X3은 3.5배) |
 
 1. (규칙 3) ADR-0163 결정 4를 바꾸는 조건: (가) (a)의 위반 0건이라 불성립, (나) 대안의 `T_conv` p95가 (a)보다 길어 불성립, (다) 한 경계의 consumer fanout은 1(`@KafkaListener` 0개, Kafka producer 1개)로 불성립, 세 조건 모두 불성립이라 (a) 유지
-2. 가설 "partition key를 orderId로 고정하면 순서 역전이 사라지고 choreography의 stuck·중복이 (a) 수준으로 내려감": **절반 반증**. X7(첫 메시지 한 번 재전달)은 불변식 위반 0건이라 (a) 수준이지만 X7r(모든 메시지 지연 재전달)에서 (c)는 key를 orderId로 고정해도 `notify` 중복 1,144건(임의 key (c0) 1,140건과 동일). key 고정은 (c)의 중복을 줄이지 못하고, (d)에서만 임의 key가 중복 6건을 만듦(n=1). 지연은 (a) 대비 +50% 이내 기준을 넘어 도입 `✗`
+2. 가설 "partition key를 orderId로 고정하면 순서 역전이 사라지고 choreography의 stuck·중복이 (a) 수준으로 내려감": **절반 반증**. X7(첫 메시지 한 번 재전달)은 불변식 위반 0건이라 (a) 수준이지만 X7r(모든 메시지 지연 재전달)에서 (c)는 key를 orderId로 고정해도 `notify` 중복 1,144건(임의 key (c0) 1,140건과 동일). key 고정은 (c)의 중복을 줄이지 못하고, (d)에서만 임의 key가 중복 6건 유발(n=1). 지연은 (a) 대비 +50% 이내 기준을 넘어 도입 `✗`
 
 ### GUI 증거와 추가 run
 
@@ -318,7 +318,7 @@
 ### 유효 run 정의와 run 수
 
 - 유효 run: 시작 직전 VM load1 8 미만이고 호스트 load1 8 미만(`run.py run --strict-gate --vm-gate 8 --host-gate 8 --gate-wait 120`). 게이트를 넘으면 run을 시작하지 않고(결과 파일 0건) 같은 명령으로 재개해 다시 시도, 시작한 뒤 잠금 보유자가 바뀌었거나 run 도중 호스트 오염이 확인된 run은 폐기하고 같은 셀을 재실행
-- 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1255`. 앞 절의 20 run, 추가 9 run과 합산하지 않고 재측정 표를 따로 둠(앞 run은 모두 게이트 초과)
+- 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1255`. 앞 절의 20 run, 추가 9 run과 합산하지 않고 재측정 표를 별도 작성(앞 run은 모두 게이트 초과)
 - 하네스 변경 1건: `--strict-gate` 플래그 추가(측정 로직 변경 0건)
 - 시나리오 순서는 `run.py`의 seed 192 무작위 순서, 창마다 `--idx-base` 값 분리(run 이름 중복 방지)
 
@@ -448,7 +448,7 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 | 폐기 기준 | 재측정: 시작 VM load1 8 미만과 호스트 load1 8 미만(`--strict-gate --vm-gate 8 --host-gate 8`), 단계 1: VM 4 미만과 호스트 12 미만 | (가) `run.py up` 전 호스트 load1 기준선 8 미만과 guard, (나) `run.py warmup`(부하 하의 (d) base 윈도 반복, 첫 윈도 폐기, 3 윈도 안정), (다) run 시작 시 guard 종료코드 0과 스택 유휴 CPU 합이 VM CPU의 25% 미만(`--strict-gate`는 같은 의미로 유지) | VM load1은 직전 run의 잔여 부하와 부하 생성기를 포함, 재측정 32 run 중 20 run이 시작 VM load1 4 이상 |
 | 호스트와 VM load1 | 폐기 기준 | 기록만(`pre`, `post`와 새 `gate` 줄) | 위와 동일 |
 | 워밍업 | 워밍업 기록 0건 | 부하 하에서 15초 윈도 반복, 첫 윈도 폐기, 3 윈도 p95 안정(범위 0.15 이하, 기울기 0.05/윈도 이하), 안정 판정의 범위값이 그 창의 A/A 노이즈 하한 | 고정 시간 대기는 부하가 없어 JIT, cache, connection pool 미가열 |
-| CPU throttle | 기록 0건 | run마다 컨테이너 `cpu.stat`의 `nr_throttled` 증가량 기록(`run-gate.sh end`), 비율 0.05 초과 시 THROTTLED 표기 | `--cpus`는 CFS quota라 throttle이 꼬리 지연을 만듦 |
+| CPU throttle | 기록 0건 | run마다 컨테이너 `cpu.stat`의 `nr_throttled` 증가량 기록(`run-gate.sh end`), 비율 0.05 초과 시 THROTTLED 표기 | `--cpus`는 CFS quota라 throttle이 꼬리 지연 유발 |
 | CPU 분리 | SUT 17개와 부하 생성기가 `svc-orch` 한 컨테이너 안에서 `orch+client` | SUT cpuset 0-7, 부하 생성기를 `svc-client` 컨테이너로 분리해 cpuset 8-9 | 부하 생성기와 SUT의 CPU 경쟁 제거 |
 | `--vm-gate`, `--host-gate` | 판정 인자 | 기록 전용(이전 명령줄과 호환) | |
 | `contaminated` 필드 | load1 비교 결과 | 게이트 결과(`not gate_ok`) | |
@@ -614,7 +614,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 |---|---|---|---|
 | 서비스 process 실행 환경 | Python process 5개를 runner 컨테이너 1개에 모음 | Python 컨테이너 10개(orch 1, client 1, location, payment, ledger, notify 각 2 instance), JVM 0개 | JVM 1개(`atlas-application`), `atlas-inventory-location`을 켜면 JVM 2개(기본은 꺼짐) |
 | PostgreSQL 인스턴스 | 2(오케스트레이터 1, 단계 서비스 4 database 공유 1) | 5(`pg-orch`, `pg-loc`, `pg-pay`, `pg-led`, `pg-ntf`), 인스턴스마다 database 1개 | 1(`atlas` database에 order, payment, settlement, inventory 모두), location을 켜면 `atlas_inventory` 별도 database 추가 |
-| 같은 database를 쓰는 쌍 | 단계 서비스 4개는 같은 인스턴스의 다른 database라 연결과 transaction은 분리 | 0쌍(모든 서비스가 자기 인스턴스). 예외: (am) 변형에서 payment와 ledger가 `pg-pay` 하나를 씀(`pg-led`는 유휴) | order, payment, settlement, inventory가 같은 database. `applyPaymentResult`가 한 `transactions.execute`로 payment, 정산 기록, 재고 확정, 주문 PAID를 처리 |
+| 같은 database를 쓰는 쌍 | 단계 서비스 4개는 같은 인스턴스의 다른 database라 연결과 transaction은 분리 | 0쌍(모든 서비스가 자기 인스턴스). 예외: (am) 변형에서 payment와 ledger가 `pg-pay` 하나를 사용(`pg-led`는 유휴) | order, payment, settlement, inventory가 같은 database. `applyPaymentResult`가 한 `transactions.execute`로 payment, 정산 기록, 재고 확정, 주문 PAID 처리 |
 | 오케스트레이터 | runner 안 process | `svc-orch` 1개(패턴 a, d), 패턴 c는 order 서비스 역할로 같은 컨테이너 | `ReservationWorkflowProcessor`와 `payment_recovery_job`이 같은 application JVM 안 durable workflow |
 | 부하 생성기 | 서비스와 같은 컨테이너 | `svc-client`(cpuset 8-9) | k6 등 외부 |
 | Kafka | broker 1대 | broker 3대 | 이벤트 로그 relay용 3 broker(ADR-0143) |
