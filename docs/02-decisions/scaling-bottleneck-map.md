@@ -168,7 +168,7 @@ pool 10 상향 후에도 PostgreSQL 147–175% — DB 연산이 다음 벽이라
 
 | 항목 | 이유 |
 | --- | --- |
-| 읽기 대 쓰기 비중 | `pg_stat_statements`로 쿼리 수는 쟀지만 부하 유형 분리는 안 함 |
+| 읽기 대 쓰기 비중 | `pg_stat_statements`로 쿼리 수는 쟀지만 부하 유형 분리는 미실시 |
 | DB 코어 4 vCPU에서의 확장 | 설계상 제외 — 이 실험은 2 vCPU 범위, 4 vCPU는 선형 확장 가정만 존재 |
 | read replica lag | replica 미기동 |
 | 캐시 hit ratio | 캐시 미도입 |

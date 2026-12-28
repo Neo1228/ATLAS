@@ -179,7 +179,7 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 - 예측 H8a: V20 모양의 `CREATE INDEX CONCURRENTLY`는 부하 최대 지연이 기준선 p99의 3배 이하(차단 0건)
 - 예측 H8b: 빌드 시간은 비동시 빌드의 1.5~4배
-- 실패 경로: `CONCURRENTLY` 빌드가 중간에 실패하면 `INVALID` 인덱스가 남음, 재시도 파일은 `DROP INDEX IF EXISTS` 후 생성해야 함
+- 실패 경로: `CONCURRENTLY` 빌드가 중간에 실패하면 `INVALID` 인덱스가 남음, 재시도 파일은 `DROP INDEX IF EXISTS` 후 생성 필요
 - Flyway는 `CONCURRENTLY`를 트랜잭션 밖에서만 실행: `.sql.conf`의 `executeInTransaction=false`가 Flyway 11.20.3 OSS와 Spring Boot에서 동작하는지 확인
 
 ### H9: Flyway 번호 오류의 실패 양상

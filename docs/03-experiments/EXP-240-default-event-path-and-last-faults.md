@@ -156,7 +156,7 @@
 | 종료 뒤 `PENDING`, `FAILED` process 행 | 0, 0 | 0, 0 |
 
 - 결제 제출 전 `RESERVED` campaign 주문의 취소와 만료는 `order_payment_process` 행을 만들지 않고 주문 상태, ticket 상태, 재고 예약 해제로 끝남. process 최종 상태 관찰 대상은 이 두 경로에 행 0건
-- 만료는 기본 `checkout-window` `PT10M`을 기다리지 않고 시험 대상 주문의 `checkout_expires_at`만 과거로 옮겨 1초 주기 만료 sweep이 처리하게 함. 애플리케이션의 자연 10분 만료 대기 실행 0건
+- 만료는 기본 `checkout-window` `PT10M`을 기다리지 않고 시험 대상 주문의 `checkout_expires_at`만 과거로 옮겨 1초 주기 만료 sweep이 처리하도록 설정. 애플리케이션의 자연 10분 만료 대기 실행 0건
 - 취소와 만료 모두 Sandbox 주문 생성 전에 끝나 capture와 환불, capture 분개, `payment_attempt`의 provider 식별자 0건
 
 ## 결과: V41 rollback SQL

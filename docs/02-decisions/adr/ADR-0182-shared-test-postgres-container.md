@@ -67,5 +67,5 @@
 
 - 공유 PostgreSQL 컨테이너가 같은 JVM 안 테스트 클래스의 공통 장애점; Docker daemon 장애 시 같은 JVM의 남은 시험도 실패
 - 테스트 database는 클래스 종료 때 DROP하지 않고 JVM 종료 때 컨테이너와 함께 정리되어 한 fork 안에서 database 이름과 빈 disk 할당이 누적
-- 템플릿 migration은 테스트 classpath의 현재 migration 스크립트를 사용하므로 migration 자체를 검증하는 특수 클래스는 빈 DB를 써야 함
+- 템플릿 migration은 테스트 classpath의 현재 migration 스크립트를 사용하므로 migration 자체를 검증하는 특수 클래스는 빈 DB 사용 필요
 - future JUnit 동시 실행을 켜면 `ROLES`·database 이름 생성은 thread-safe하지만 Spring 컨텍스트와 스케줄러 격리는 별도 검증 대상

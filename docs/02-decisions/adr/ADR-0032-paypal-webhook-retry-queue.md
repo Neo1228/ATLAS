@@ -7,7 +7,7 @@
 ## 적용 범위
 
 - 대상: PayPal webhook 상관관계 재시도 큐 `paypal_webhook_retry`, worker 구현 `PayPalWebhookRetryWorker`
-- 정책·수치: 이 문서는 PayPal 큐의 코드와 설정만 근거로 함
+- 정책·수치: 이 문서는 PayPal 큐의 코드와 설정만 근거로 사용
 - 제외: 예약 terminal 전환 outbox `order_inventory_webhook_outbox` / `ReservationWebhookWorker`([ADR-0129](ADR-0129-async-reservation-202-polling-contract.md))
 - EXP-153·EXP-154의 delivery 지연과 jitter, retry budget 측정: 예약 outbox 대상이며 PayPal 큐 측정 아님
 - 위 측정값: PayPal 재시도 성능 인용 대상 아님

@@ -9,7 +9,7 @@
 
 - LLM `OpenAiChatClient`가 HTTP 429를 502/503/504와 같이 `UNAVAILABLE`로 분류하고 `Retry-After` 헤더를 버림
 - `ChatCompletionServiceImpl`이 `retryBackoff × attempt`만 사용해 서버 요청 1초에도 300ms 뒤 재시도, 3600초에도 짧은 backoff 뒤 재호출
-- 동기 쇼핑 비서 요청 스레드에서 긴 `Retry-After` 대기는 응답 지연과 Tomcat 스레드 장기 점유로 이어짐
+- 동기 쇼핑 비서 요청 스레드에서 긴 `Retry-After` 대기는 응답 지연과 Tomcat 스레드 장기 점유 유발
 - 다른 제공자 존재 시 대기보다 다음 제공자 failover 우선
 
 ## 결정

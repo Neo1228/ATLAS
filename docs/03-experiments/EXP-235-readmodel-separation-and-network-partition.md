@@ -179,7 +179,7 @@
 - `exp235-catalog-product-rows.png`: 상품 행 수, 원본 DB와 read model DB의 DB 직접 집계. 정지 구간에 read model 선이 평평하게 멈추고(전용 DB 정지 구간은 선이 끊김) 시작 뒤 원본과 같은 값으로 점프
 - `exp235-catalog-catalog-jvm-db-up.png`: read model JVM `up`과 전용 DB `pg_up`. 두 선이 0으로 내려갔다 올라오고 원본 앱 JVM은 1 유지
 - `exp235-catalog-index-lag.png`: 재시작 뒤 JVM의 색인 지연 최댓값과 평균
-- `exp235-catalog-app-writes.png`: 원본 앱 상품 쓰기 요청 속도, 정지 구간에도 이어짐
+- `exp235-catalog-app-writes.png`: 원본 앱 상품 쓰기 요청 속도, 정지 구간에도 연결
 - `exp235-settlement-ledger-rows.png`: 원장 항목 수, 투영 DB와 원본 DB. 투영 선이 정지 구간에 평평하다가 시작 뒤 합류
 - `exp235-settlement-projection-jvm-db-up.png`: 투영 JVM `up`과 전용 DB `pg_up`
 - `exp235-partition-location-stock.png`: 단절 run 종료 시점의 location별 재고 표

@@ -33,11 +33,11 @@
 
 | # | 위험 | 시험 | 결과 |
 |---|---|---|---|
-| H1 | 서로 다른 key 부분 환불 64개가 capture 원화·센트 초과 | `RefundCapConcurrencyIntegrationTest` | 성립 안 함. 63/64개 수락, 합 9,891원, 센트 합 capture 이내 |
-| H2 | 쿠폰 안분 반올림으로 환불 합과 줄 합계 불일치 | `OrderItemTest` 934,440개 조합 완전 탐색, 32 스레드 단위 환불 | 성립 안 함. 합 = 줄 합계, 잔차 0 |
-| H3 | 환불과 반품 요청의 같은 수량 선점 | 반품 요청 32 스레드, 검수 5 스레드 동시 | 성립 안 함. 5개만 수락, 27개 CONFLICT, 환불 합 = 줄 합계, 재고 복원 20 |
-| H4 | 분쟁 보류 중 판매자 전액 환불 후 구매자 승소 이중 차감 | `ProviderOriginatedMoneyEventIntegrationTest` | 성립 안 함. 분쟁 CLOSED, 분개 1건 |
-| H5 | 원장 append, 환불 예약, 지급 요청, 잔액 마감 경쟁 | `SettlementConcurrentLedgerInvariantIntegrationTest` 64 스레드 | 성립 안 함. 교착·직렬화 실패 0, 마감+꼬리 = 항목 합, 원장 점검 0 |
+| H1 | 서로 다른 key 부분 환불 64개가 capture 원화·센트 초과 | `RefundCapConcurrencyIntegrationTest` | 불성립. 63/64개 수락, 합 9,891원, 센트 합 capture 이내 |
+| H2 | 쿠폰 안분 반올림으로 환불 합과 줄 합계 불일치 | `OrderItemTest` 934,440개 조합 완전 탐색, 32 스레드 단위 환불 | 불성립. 합 = 줄 합계, 잔차 0 |
+| H3 | 환불과 반품 요청의 같은 수량 선점 | 반품 요청 32 스레드, 검수 5 스레드 동시 | 불성립. 5개만 수락, 27개 CONFLICT, 환불 합 = 줄 합계, 재고 복원 20 |
+| H4 | 분쟁 보류 중 판매자 전액 환불 후 구매자 승소 이중 차감 | `ProviderOriginatedMoneyEventIntegrationTest` | 불성립. 분쟁 CLOSED, 분개 1건 |
+| H5 | 원장 append, 환불 예약, 지급 요청, 잔액 마감 경쟁 | `SettlementConcurrentLedgerInvariantIntegrationTest` 64 스레드 | 불성립. 교착·직렬화 실패 0, 마감+꼬리 = 항목 합, 원장 점검 0 |
 | H6 | 환불 FX 센트 환산 | 같은 클래스 + 주문 수준 시험 | **결함 발견**: 큰 항목을 먼저 환불하면 누적 반올림이 마지막 센트를 선점해 남은 7원이 환불 불가 |
 | H7 | 앱 잠금이 빠진 경로의 capture 초과 | 잠금 제거 변이 시험, V40 트리거 | 변이에서 38,445원 수락(capture 10,007원). 트리거는 23000으로 거절 |
 

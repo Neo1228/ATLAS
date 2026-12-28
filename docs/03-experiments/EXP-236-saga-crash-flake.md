@@ -142,7 +142,7 @@ Gradle 로그의 실패 줄은 `java.lang.AssertionError at SagaCrashEnumeration
 - 자연 조건에서 드문 이유
   - 실패 조건 1: poll 시각이 되감기 뒤 시험 스레드 라운드 말미 수십 ms 안에 도달
   - 실패 조건 2: 그 스레드의 void 작업이 시험 스레드의 지문 비교보다 오래 지속
-  - 호스트가 느리면(CI 러너, provider 지연) 창이 넓어짐
+  - 호스트가 느리면(CI 러너, provider 지연) 창이 확대
 - CI 원 사건이 같은 기전이라는 판단은 서명 일치에 근거한 추정. CI 실행에 스레드 기록 0건이라 직접 관찰한 것이 아님
 
 ## 수정

@@ -80,7 +80,7 @@
 | H6 | actor=인증 principal, 본문 actor 무시, 대조는 동일 문자열 | actor≠principal | 불일치 행/요청 | 0, 대조군 구분 불가 | 신원 모델 해결 |
 | H7 | Basic 복원, 문자열 actor 미적용, migration additive | rollback 모드 기존 테스트 실패 또는 기존 행 변경 | 기존 payout 테스트, V5 전후 행 수/해시 | 전부 통과, 동일 | rollback 가능 |
 | H8 | 토큰 없음 401, 일반/MFA/해제 403×3, 정지 401, service 미호출 | 2xx 또는 service 호출 | 경우별 코드/service 호출 수 | 결과 표 | 신원 경계 |
-| H9 | `MANUAL_PAYOUT_SENT`는 `APPROVED` 행위자와, `CONFIRMED`는 `SENT` 행위자와 달라야 함 | 같은 사람 통과 또는 다른 사람 거절 | 시나리오 결과 | 같은 사람 0건 | 쌍별 4-eyes |
+| H9 | `MANUAL_PAYOUT_SENT`는 `APPROVED` 행위자와, `CONFIRMED`는 `SENT` 행위자와의 분리 필요 | 같은 사람 통과 또는 다른 사람 거절 | 시나리오 결과 | 같은 사람 0건 | 쌍별 4-eyes |
 | H10 | trigger 조회는 seller_id 접두 인덱스, INSERT 비용은 trigger 부재와 같은 자릿수 | EXPLAIN 전체 스캔 또는 자릿수 이상 | EXPLAIN 노드, 삽입 p50/min/max | Index Scan, 같은 자릿수 | trigger 채택 |
 
 ## 통제

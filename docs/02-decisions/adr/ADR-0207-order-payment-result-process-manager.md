@@ -18,7 +18,7 @@
    - key는 `order_id`, 대상은 적용 중인 `attempt_id`와 목표 `outcome(PAID, CANCELLED, FAILED)`
    - `required_steps`, `completed_steps` 비트마스크로 단계 진행 기록
    - `lease_token`, `lease_until`, `attempts`, `next_attempt_at`, `last_error_code`로 fencing과 재시도 관리
-   - 이미 예약된 process의 `outcome`은 바꾸지 않고 `attempt_id`는 NULL에서만 채우며 `required_steps`는 합집합으로 늘리기만 함
+   - 이미 예약된 process의 `outcome`은 바꾸지 않고 `attempt_id`는 NULL에서만 채우며 `required_steps`는 합집합으로 증가만 허용
    - `claim`은 `next_attempt_at <= now`인 PENDING 행만 claim해 backoff 우회 차단
 2. 단계는 `PROVIDER_VOID`, `SETTLEMENT`, `INVENTORY`, `ADMISSION`, `FINALIZE`, `OWNER_APPLIED`로 분리
    - `PROVIDER_VOID`는 취소·실패로 닫는 활성 authorization을 provider에서 해제하고 pending이면 `PROVIDER_VOID_PENDING` defer로 재시도
