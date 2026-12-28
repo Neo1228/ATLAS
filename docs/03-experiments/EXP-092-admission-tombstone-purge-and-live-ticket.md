@@ -375,7 +375,7 @@
 
 | 실패 시나리오 | 탐지 | 완화 |
 |---|---|---|
-| 정리가 주문이 가리키는 ticket을 지워 주문 조회가 404가 됨 | 통합 테스트(M1, M2 변이로 실패 확인), 주문 조회 `TICKET_NOT_FOUND` | `NOT EXISTS`와 `checkout_started_at` 이중 보호 |
+| 정리가 주문이 가리키는 ticket을 지워 주문 조회가 404로 전환 | 통합 테스트(M1, M2 변이로 실패 확인), 주문 조회 `TICKET_NOT_FOUND` | `NOT EXISTS`와 `checkout_started_at` 이중 보호 |
 | 정리가 느려져 `lock_timeout` 5초에 걸림 | `atlas.admission.tombstone.purged` 감소, 경고 로그 | batch 상한 5,000, 실패는 다음 주기 |
 | V4의 큰 표 쓰기 차단 | 배포 시간 | 5M 인덱스당 5~12초. 큰 DB는 `CONCURRENTLY` 선행 인덱스 시 `IF NOT EXISTS` 생략 |
 | live 규칙의 정상 구매자 차단(재진입) | 409 `LIVE_TICKET_LIMIT_REACHED` 비율 | `ATLAS_ADMISSION_MAX_LIVE_TICKETS_PER_BUYER=0`으로 비활성. 이전 ticket 종료 뒤 재join 가능(통합 테스트) |

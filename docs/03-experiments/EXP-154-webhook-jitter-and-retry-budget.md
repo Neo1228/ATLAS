@@ -77,7 +77,7 @@
 
 ## fault sink end-to-end
 
-- 같은 조건에서 sink가 **측정 창의 첫 1,000 HTTP 요청에 500**을 반환하고 이후 200으로 전환. warmup callback은 제거해 첫 1,000 요청이 모두 측정 outbox가 되게 함
+- 같은 조건에서 sink가 **측정 창의 첫 1,000 HTTP 요청에 500**을 반환하고 이후 200으로 전환. warmup callback은 제거해 첫 1,000 요청이 모두 측정 outbox가 되도록 설정
 - submit completed 1,999.7/s, dropped 0, p95 0.7ms
 - outbox 1,000건 전부 DELIVERED, DEAD 0
 

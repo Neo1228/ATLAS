@@ -238,7 +238,7 @@ main 18커밋(#421~#443) 통합 뒤 읽기 전용 감사 3건, 통합 테스트�
 | --- | --- | --- | --- |
 | 원격 claim 응답 유실 뒤 취소 시 `NEEDS_REVIEW` 종료 | 로컬 `RESERVED`, 원격 `CLAIMED`, 원격 cancel의 `INVALID_STATE` 거부, 클라이언트 PERMANENT 분류 | PERMANENT `INVALID_STATE` 거부 시에만 `restore` 전환, `restore`도 `CLAIMED` 외 거부, 그 밖 상태 `NEEDS_REVIEW` 유지 | `cancelAfterLostClaimResponseRestoresRemoteClaimedStockInsteadOfNeedingReview` (`CANCELLED` 기대, `NEEDS_REVIEW` 실제) |
 | 위치 재고 조회 일시 실패를 "재고 없음"(409)으로 응답 | `remoteCandidates`가 조회 실패 위치를 생략, 후보 공백 시 재고 부족과 구분 불가 | `RETRYABLE_UNKNOWN` 발생 seller 계획 공백 시 503 `INVENTORY_UNAVAILABLE`, 엔드포인트 없는 위치(PERMANENT)는 생략 유지 | `unconfirmedAvailabilityIsRetryable...`, `confirmedZeroAvailabilityRemainsAConflict...` |
-| 늦은 restock worker가 신규 claim 결과를 `NEEDS_REVIEW`로 덮어씀 | `finish`가 `PENDING`만 확인, claim 소유권 확인 0건, claim은 `next_attempt_at` 시각 lease만 사용 | claim별 증가 `attempt_count`를 소유권 토큰으로 사용, `finish` 일치 시에만 갱신, 스키마 미변경 | `staleRestockClaimantCannotOverwriteTheNewerClaimsOutcome` (`PENDING` 기대, `NEEDS_REVIEW` 실제) |
+| 늦은 restock worker가 신규 claim 결과를 `NEEDS_REVIEW`로 덮어쓰는 문제 | `finish`가 `PENDING`만 확인, claim 소유권 확인 0건, claim은 `next_attempt_at` 시각 lease만 사용 | claim별 증가 `attempt_count`를 소유권 토큰으로 사용, `finish` 일치 시에만 갱신, 스키마 미변경 | `staleRestockClaimantCannotOverwriteTheNewerClaimsOutcome` (`PENDING` 기대, `NEEDS_REVIEW` 실제) |
 
 - 영향 판단: 세 번째 결함의 재고 중복 증가 미발생(restockKey 멱등)
 - 피해: 거짓 `NEEDS_REVIEW` 경보, 중간 심각도

@@ -313,7 +313,7 @@
 |---|---|---|
 | H1a PAY 경로 전 지점 수렴 | 부분 지지 | `PAY_LOCAL`, `PAY_REMOTE`, `PAY_SPLIT` 전 지점 통과. 결함은 claim 거절 구성에서 발견 |
 | H1b 취소, 환불, 재입고에서 비수렴 `≥ 1` | 기각(예측과 다름) | 취소 4개, 환불 3개 시나리오에서 결함 0건. I8 간헐 2건은 복구 결함이 아니라 시험 컨텍스트의 PayPal 대조 worker 호출(위 절) |
-| H1c 결함은 외부 호출 뒤 또는 auto-commit 연속 구간 | 기각(예측과 다름) | 결함은 crash 지점이 아니라 정상 경로의 순서 오류. crash 열거는 단지 V1 복구가 그 경로를 타게 함 |
+| H1c 결함은 외부 호출 뒤 또는 auto-commit 연속 구간 | 기각(예측과 다름) | 결함은 crash 지점이 아니라 정상 경로의 순서 오류. crash 열거는 단지 V1 복구가 그 경로를 타도록 설정 |
 | H2 외부 호출 경계 수 | 지지 | 예측 범위 안(A 3, B 5, D 2, E 1) |
 | H2 DB 경계 수 | 기각(예측과 다름) | 실측 4~24, 예측 15~200. 예측이 3~10배 큼 |
 | H2 기존 3 case 비율 `≤ 2%` | 지지 | 3/197 = 1.5% |
@@ -356,7 +356,7 @@
 
 - K2a(location A가 restock 적용 뒤 응답 유실): sha256 `b8025f4afc9bc0247523def749335ba70a6b9ce2be8984df7051677fc310f096`
 - 시간 창: 2026-12-10 11:13:30~11:15:30 KST, kill 11:13:50, 재기동 11:13:58, 수렴 11:15:21
-- 보는 법: 파란 `PENDING`이 kill 직후 1로 올라 `kill -9` 구간(붉은 영역)을 지나 11:15:21에 0으로 내려가고 초록 `COMPLETED`가 1이 됨. 재기동 뒤 앱 lease(90초)가 풀린 다음 복구 worker가 같은 restock key로 수렴
+- 보는 법: 파란 `PENDING`이 kill 직후 1로 올라 `kill -9` 구간(붉은 영역)을 지나 11:15:21에 0으로 내려가고 초록 `COMPLETED`가 1로 증가. 재기동 뒤 앱 lease(90초)가 풀린 다음 복구 worker가 같은 restock key로 수렴
 
 ![k2b-restock-intents](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1244/k2b-restock-intents.png)
 

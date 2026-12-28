@@ -14,7 +14,7 @@
 |---|---|---|---|
 | REF-169 | AWS Builders' Library, Workload isolation using shuffle-sharding | 전용 shard 조합으로 장애·과부하 영향 범위를 줄이는 isolation | hot tenant 격리 후보와 후속 조건 명시 |
 | REF-170 | AWS Builders' Library, Avoiding insurmountable queue backlogs | backlog의 양뿐 아니라 age·first-attempt·backpressure·우선순위·DLQ 관측이 필요 | queue age·DLQ timestamp·graceful lifecycle 기준 |
-| REF-171 | Google SRE, Distributed Periodic Scheduling with Cron | 분산 cron은 ownership·failover·partial launch·idempotency를 다뤄야 함 | claim/lease/fencing과 제한적 leader 경계 |
+| REF-171 | Google SRE, Distributed Periodic Scheduling with Cron | 분산 cron은 ownership·failover·partial launch·idempotency를 다룰 필요 | claim/lease/fencing과 제한적 leader 경계 |
 | REF-172 | Meta Engineering, Scaling services with Shard Manager | stateless web과 상태 있는 shard의 소유·failover·rebalance 차이 | DB state owner·claimable worker·향후 shard ownership 조건 |
 
 ## 변경 검증

@@ -62,7 +62,7 @@
 4. 네트워크 단절의 분류
    - 앱은 응답 없음(hang)과 읽기 timeout 초과 지연을 연결 거절과 같은 "원격 결과 불확실"로 취급해 종결을 선언하지 않고 같은 reservation ID로 재시도
    - 차이는 호출이 돌아오는 시간뿐(2.2초 대 0.13초), 단절 구간 `attempts`는 모두 0이라 재시도 한도(`max-attempts` 8)에 계산되지 않아 단절 시간 상한 0건
-   - read timeout보다 짧은 지연(1,000 ms)은 실패 없이 느려지기만 함
+   - read timeout보다 짧은 지연(1,000 ms)은 실패 없이 지연만 증가
    - location 호출의 timeout 기본값(connect 250 ms, read 2초)은 이 관측의 전제, 값을 바꾸면 재검증 대상
 5. 하네스 유지
    - `load-tests/readmodel-separation/`: 두 역할 정지와 시작, 대조군, 재색인, 트리거 `DISABLE` 단계

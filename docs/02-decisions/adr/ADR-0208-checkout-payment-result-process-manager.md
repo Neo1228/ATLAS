@@ -16,7 +16,7 @@
 
 1. `checkout_payment_process` table 추가
    - key `checkout_id`, `attempt_id`, 목표 `outcome`, `required_steps`, `completed_steps`, lease, attempts, next_attempt_at, last_error_code
-   - 이미 예약된 process의 `outcome`은 바꾸지 않고 `attempt_id`는 NULL에서만 채우며 `required_steps`는 합집합으로 늘리기만 함
+   - 이미 예약된 process의 `outcome`은 바꾸지 않고 `attempt_id`는 NULL에서만 채우며 `required_steps`는 합집합으로 증가만 허용
    - `claim`은 `next_attempt_at <= now`인 PENDING 행만 claim해 backoff와 defer 우회 차단
 2. 단계는 `PROVIDER_VOID`, `SETTLEMENT`, `REMOTE_CLAIM`, `REMOTE_RELEASE`, `INVENTORY`, `COUPON`, `FINALIZE`, `OWNER_APPLIED`
    - `PROVIDER_VOID`는 취소, 만료 대상의 활성 authorization을 provider에서 해제하고 pending 결과는 `PROVIDER_VOID_PENDING` defer로 재시도

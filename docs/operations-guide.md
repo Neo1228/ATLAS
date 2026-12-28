@@ -1491,7 +1491,7 @@ B는 세대 키 유실 시 임의 양수에서 다시 시작한다. 단일 Redis
 
 - 처리 순서: `event_inbox` claim, 토큰 발급과 SMTP 전송, inbox 완료, offset commit. `(consumer, event_id)` 유일 제약으로 중복 제거
 - Kafka publish 실패는 SMTP 시도 횟수를 소진하지 않고 outbox 행을 PENDING으로 되돌림([ADR-0196](02-decisions/adr/ADR-0196-failure-propagation-isolation.md))
-- JVM 역할 분리: relay를 켠 JVM은 `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=false`로 DB 알림 worker를 꺼 같은 행을 둘이 가져가지 않게 함. consumer는 별도 JVM
+- JVM 역할 분리: relay를 켠 JVM은 `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=false`로 DB 알림 worker를 꺼 같은 행을 둘이 가져가는 것 방지. consumer는 별도 JVM
 - 신호: `atlas.notification.relay.published`, `atlas.notification.relay.failures`, `atlas.notification.consumer.outcomes`, `atlas.notification.consumer.process`, `atlas.notification.consumer.end_to_end`, `atlas.domain.audit.relay.lag_events`, `atlas.domain.audit.relay.oldest_lag_seconds`, `atlas.domain.audit.relay.stalled_seconds`, `atlas.event.inbox.claimed`, `atlas.event.inbox.done`, `atlas.event.inbox.expired_leases`, `atlas.event.inbox.oldest_claimed_age_seconds`, `atlas.event.inbox.oldest_done_age_seconds`
 - DLQ `allowed-topics` 기본값: `atlas.settlement.ledger-entries,atlas.catalog.product-changes,atlas.notification.events,atlas.audit.events`
 - DLQ topic 생성 계약: 원본과 같은 partition, `min.insync.replicas=2`, `retention.ms=1209600000`(14일), `infra/kafka-ha`와 event-platform topic-init 명시 생성, 알림 DLQ는 `dlq-original-*` header와 원본 partition 보존으로 operator replay 복원

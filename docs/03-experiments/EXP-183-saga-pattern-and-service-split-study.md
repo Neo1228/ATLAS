@@ -40,7 +40,7 @@
 
 - Temporal, Camunda, service mesh 등 새 플랫폼. 가정 인프라는 PostgreSQL, Redis, Kafka, Docker Compose, Grafana/Prometheus/Jaeger
 - 운영 SLO 주장, 다중 host 측정, PayPal Sandbox 지연 분포 일반화
-- 다른 에이전트의 진행 중 작업: checkout crash point 열거(CrashPointEnumeration), online migration 안전성, 변이 테스트, Idempotency 계약 차등 검증, 10M 규모·인덱스 비용. 이 연구는 해당 파일을 수정하지 않고 결과를 상호 참조만 함
+- 다른 에이전트의 진행 중 작업: checkout crash point 열거(CrashPointEnumeration), online migration 안전성, 변이 테스트, Idempotency 계약 차등 검증, 10M 규모·인덱스 비용. 이 연구는 해당 파일 수정 없이 결과 상호 참조만
 
 ## 사전 등록 시점에 알고 있던 것
 
@@ -292,7 +292,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 | D1 | 2026-12-10 02:28 KST | 배포 주기 창: 요청 90일, 실제 이력 43일(첫 commit 2026-10-29). 로컬 clone이 shallow(99 commit)여서 `git fetch --unshallow` 후 측정 | 저장소 이력이 90일 미만, m3.1은 같은 창 안의 비율이라 정의 유지 | 0건(창 길이만 보고) |
 | D2 | 02:28 KST | m1.2 실행 중 trace는 `%x` 대신 `%v`(virtual transaction id)로 transaction 묶음. 첫 파싱의 statement 첫 줄만 읽는 결함으로 모양 누락(`%x`는 첫 쓰기 시점에 0), 수정 전 표로 판정 규칙 변경 0건 | `log_statement=mod`에서 트리거 작성 행(`domain_audit_event`)은 statement 로그에 미표시 | K2는 트리거 6개를 정적 계수로 보충(m1.2 보조) |
 | D3 | 02:28 KST | m1.2 실행 중 trace의 흐름은 `split-location-e2e`의 `flow.mjs`(split 출고 전 취소)와 `flow-return.mjs`(출고 후 반품) 한 run(실제 PayPal Sandbox, 105/105 통과). 기본 로컬 재고 경로(flag off)의 checkout transaction은 간섭 측정 스택의 checkout k6로 보충 | 원격 예약 경로만으로는 기본 경로의 `inventory_pool` 같은 transaction 쓰기를 못 봄 | K0·K4의 m1.2 입력이 두 trace의 합집합 |
-| D4 | 02:28 KST | 간섭 측정: 조건 A3(settlement 읽기 자극) 제외, 조건 A0x/A1x(load shedding 끔, cache 끔)와 A0c(권장 구성 기준선) 추가. 보호 지표는 checkout 세션 지연(카트 2회 + checkout). 구성은 default(load shedding 켜짐, cache 끔), nosched, recommended(load shedding + cache 켜짐) 3개 | settlement 자극에 시드한 원장과 seller 소유 계정 오케스트레이션이 필요, EXP-137이 DB 수준 간섭 0건을 기측정. 기본 구성에 우선순위 load shedding이 기본 켜짐(LOW 한도 6)이라 무보호 참조 없이는 레버의 몫 분리 불가 | C2 판정은 (ii) 권장 구성 쌍(A0c→A2)으로만 함. K1은 m2.1 모델값(`모델값` 표시) |
+| D4 | 02:28 KST | 간섭 측정: 조건 A3(settlement 읽기 자극) 제외, 조건 A0x/A1x(load shedding 끔, cache 끔)와 A0c(권장 구성 기준선) 추가. 보호 지표는 checkout 세션 지연(카트 2회 + checkout). 구성은 default(load shedding 켜짐, cache 끔), nosched, recommended(load shedding + cache 켜짐) 3개 | settlement 자극에 시드한 원장과 seller 소유 계정 오케스트레이션이 필요, EXP-137이 DB 수준 간섭 0건을 기측정. 기본 구성에 우선순위 load shedding이 기본 켜짐(LOW 한도 6)이라 무보호 참조 없이는 레버의 몫 분리 불가 | C2 판정은 (ii) 권장 구성 쌍(A0c→A2)으로만 수행. K1은 m2.1 모델값(`모델값` 표시) |
 | D5 | 02:28 KST | m3.3 CPU 귀속: JFR 대신 async-profiler `itimer` collapsed 스택을 모듈로 귀속. 요청 점유는 k6 요청 수 비 | 앱 이미지가 JRE라 `jcmd` 부재, 하네스(EXP-148 계열)가 async-profiler 기사용 | 0건 |
 | D6 | 02:28 KST | saga 하네스: 단계 서비스에 자연 키 없는 4단계 NOTIFY(카운터 증가)를 추가. 관측 지표 `T_conv`의 시계는 같은 VM(runner 컨테이너)의 `time.time()`. 부하는 100 saga/s × 12s(run당 1,200건), 주입은 부하 시작 4s 뒤. Kafka consumer `session.timeout.ms=6000`, `heartbeat.interval.ms=2000`. (a)의 Idempotency-Key 테이블이 inbox 역할 | 등록한 3개 단계(예약, capture, ledger)는 모두 자연 키라 inbox 유무가 결과에 미반영. 200/s는 Python 서비스 프로세스 포화 위험이 있어 smoke에서 확인한 100/s로 하향. consumer 기본 `session.timeout.ms` 45s는 수렴 시간을 broker 설정이 결정 | S1~S6 판정 기준 불변. 중복 효과 지표가 NOTIFY에 대해서만 패턴을 가름 |
 | D7 | 02:28 KST | 한 saga 지점 X1은 패턴마다 소유 role이 다름: (a)(b)(d) 오케스트레이터, (c) order 서비스의 relay. X4: (a)(b)(d) 오케스트레이터, (c) payment 서비스 | choreography에는 오케스트레이터 부재 | 0건 |
@@ -304,7 +304,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 | D13 | 2026-12-10 KST (#1245 측정 전) | #1245 재개 조건: (1) X9의 S1 시간 기준을 `T_conv p95 ≤ 17.5 s`(정지 10 s + lease 5 s + poll 0.5 s + 여유 2 s)로 고정. X7, X10은 `T_conv` 정의 불가라 stuck, 불일치, 중복으로만 판정. (2) (d)의 개선 변형 d2(inbox 삽입을 효과·reply outbox와 같은 transaction으로 이동, 구현 환경 변수 `INBOX_LATE=1`)를 `run.py` 패턴 이름 `d2`로 추가하고 X3, X5, X6, X9 × n=3 = 12 run. (3) 재개 run은 `--idx-base 200`, d2 run은 `--idx-base 300`. (4) `analyze`에 `last_terminal_after_start`(부하 시작 기준 마지막 종료 시각) 추가: kill 또는 정지 기준이 없는 X7, X10의 지연 꼬리 비교용 | 기존 S1 기준 9.5 s는 kill 지점용이라 X9의 10 s 정지와 구조적 불일치. d2는 X3 stuck 원인 가설(H-d)을 A/B로 확인. idx 분리는 run 폴더와 topic 접두사의 충돌 방지 | 기존 54 run의 값과 판정 불변. 새 칸의 기준만 추가 |
 | D14 | 2026-12-10 13:27 KST (69 run 본 행렬 66 run 확정 뒤, 3 run 재실행 전) | (1) `saga.py` `crash()`의 `kill_ts` 쓰기 경쟁 수정: 원인 추정은 같은 process의 consumer thread 여러 개가 동시에 도달해 한 thread가 파일을 연 직후 다른 thread의 `os._exit`로 빈 파일 발생(재현 0건, 영향 3 run 모두 thread 여럿인 role). 락 안에서 한 번만 쓰도록 변경. 영향 run 3개(`220-d-X2-1`, `245-d-X4-3`, `262-d-X2-2`, 주입은 발생했으나 `T_conv` 기준 시각 소실)는 `results-discarded-1245`로 옮기고 같은 인자로 재실행. (2) 패턴 a2(아래 추가 사전 등록)와 진단 run 추가, `analyze`에 `dup_kinds`(초과 효과 종류별 건수) 추가 | (1) 주입 시각이 없으면 `T_conv` 산출 불가; D9에서 이미 한 번 드러난 결함. (2) 본 행렬에서 (a)의 X9 중복이 나와 원인 종류 확인과 수정 후보 A/B가 판정 규칙 1 해석의 선행 조건 | 기존 66 run의 값은 불변. 재실행 3 run은 새 값 |
 | D15 | 2026-12-10 13:38 KST (chunk 3의 d2, a2, 진단 21 run을 본 뒤, 추가 run 전) | (a)와 a2의 X9를 각 6 run 더 실행(`--idx-base 600`, `--idx-base 700`, 각 rep 1~6, 총 (a) X9 12 run, a2 X9 9 run). 추가는 이 한 번으로 고정, 결과에 따른 추가 확대 0건 | 위 추가 사전 등록의 n=3은 (a)의 X9 중복 발생률(본 행렬 2/3, 진단 1/3)이 중간이라 a2가 3/3 무중복이어도 우연일 확률이 높아 변별력 부족. 6 run씩 더하면 발생률 약 40%일 때 a2의 9/9 무중복이 우연일 확률이 약 1%(0.6의 9제곱) | 본 행렬 판정 불변. a2 채택 기준은 a2 X9 전체 9 run의 중복 0 |
-| D16 | 2026-12-10 13:44 KST (d2 12 run, a2 X3, X9, X10 15 run과 (a) X9 12 run을 본 뒤, 회귀 run 전) | 하네스 기준 구현을 d2와 a2로 바꾸기 전에 나머지 지점의 회귀를 확인: a2는 base, X1, X2, X4, X5 × n=3 = 15 run(`--idx-base 800`), d2는 base, X1, X2, X4, X7, X8, X10 × n=3 = 21 run(`--idx-base 900`). 예측은 "회귀 사전 등록" 단락 | 기준 구현 교체는 이전에 측정한 지점 밖에서 stuck, 중복, 지연을 키우지 않는다는 근거가 있어야 함 | 판정 불변. 교체 결정만 이 run에 의존 |
+| D16 | 2026-12-10 13:44 KST (d2 12 run, a2 X3, X9, X10 15 run과 (a) X9 12 run을 본 뒤, 회귀 run 전) | 하네스 기준 구현을 d2와 a2로 바꾸기 전에 나머지 지점의 회귀를 확인: a2는 base, X1, X2, X4, X5 × n=3 = 15 run(`--idx-base 800`), d2는 base, X1, X2, X4, X7, X8, X10 × n=3 = 21 run(`--idx-base 900`). 예측은 "회귀 사전 등록" 단락 | 기준 구현 교체는 이전에 측정한 지점 밖에서 stuck, 중복, 지연을 키우지 않는다는 근거 필요 | 판정 불변. 교체 결정만 이 run에 의존 |
 
 ## 결과
 
@@ -849,8 +849,8 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 | 3 소비자 fanout 3개 이상 | 변경 0건(fanout 1) | 불성립 |
 
 - 판정: 패턴은 (a) 유지, 단 구현 조건 추가(Idempotency-Key를 효과 전에 점유); 대안 (d)는 inbox 삽입을 효과와 reply outbox와 같은 transaction에 두는 조건
-- 설계 교훈 1: inbox 중복 제거 행은 단계 효과와 reply 발행(outbox)을 확정하는 transaction에서 함께 commit해야 함; provider 호출처럼 중간에 commit해야 하는 효과 뒤에 같은 transaction의 inbox 삽입이 끼면, 재전달된 command가 reply 없이 폐기되어 saga가 정체(구 (d) X3 stuck 5건)
-- 설계 교훈 2: 멱등 키는 "조회 뒤 실행"이 아니라 "점유 뒤 실행"이어야 함; 동시 호출을 key 행 잠금으로 직렬화하지 않으면 자연 키 없는 효과가 lease 만료 경쟁에서 중복(구 (a) X9 5/12 run)
+- 설계 교훈 1: inbox 중복 제거 행은 단계 효과와 reply 발행(outbox)을 확정하는 transaction에서 함께 commit 필요; provider 호출처럼 중간에 commit해야 하는 효과 뒤에 같은 transaction의 inbox 삽입이 끼면, 재전달된 command가 reply 없이 폐기되어 saga가 정체(구 (d) X3 stuck 5건)
+- 설계 교훈 2: 멱등 키는 "조회 뒤 실행"이 아니라 "점유 뒤 실행" 필요; 동시 호출을 key 행 잠금으로 직렬화하지 않으면 자연 키 없는 효과가 lease 만료 경쟁에서 중복(구 (a) X9 5/12 run)
 - 한계: n=3과 12~9 run의 합성 하네스(Python 서비스, 단일 broker, 단일 노트북); X7은 역전 쌍이 아닌 늦은 중복, X10은 호출자 timeout 모델이 패턴마다 다름((a) HTTP 1 s, (b)(c)(d) 없음)이라 지연 비교가 아닌 효과 중복·stuck 점검용
 
 #### 예측 대 결과(#1245)

@@ -68,7 +68,7 @@
 ## 알려진 한계(측정 전)
 
 - Mailpit은 실제 SMTP 서버이고 외부 메일 제공자의 지연 분포(p95 300 ms) 재현 0건. Toxiproxy로 지연만 주입
-- 단일 호스트에서 JVM 5대와 Kafka 3 broker가 CPU를 나눠 씀. 절대 처리량이 아니라 상대 비교와 불변식이 결론
+- 단일 호스트에서 JVM 5대와 Kafka 3 broker가 CPU를 분할 사용. 절대 처리량이 아니라 상대 비교와 불변식이 결론
 - inbox는 SMTP 전송과 같은 transaction이 아니어서 `SMTP가 받은 뒤 완료 기록 전 종료`와 `응답 지연 초과 뒤 재시도`에서 중복 메일이 가능. 이 창은 H3, H8에서 수치로 측정
 - 감사 consumer의 효과는 inbox 기록 자체, 외부 sink 0건. 감사 쪽 Tc는 DB 쓰기 한 번의 비용
 
@@ -100,7 +100,7 @@
 ### 실행 목록과 호스트 부하
 
 - 단일 호스트(Colima VM 10 CPU, 12.6 GiB)에서 `measure-lock.sh` 보유 상태로 실행. 같은 호스트에 다른 프로젝트 컨테이너(aiops-*)가 상시 가동
-- load1 12 초과 구간은 오염으로 표시. 12 초과로 시작한 run(대부분)의 시간 값은 참고용이고 건수와 불변식만 판정에 사용; 시간 기준 판정(H4, H9, burst)은 이 한계 안에서 ✗이며 재검토 조건에 load1 12 이하 재측정을 둠
+- load1 12 초과 구간은 오염으로 표시. 12 초과로 시작한 run(대부분)의 시간 값은 참고용이고 건수와 불변식만 판정에 사용; 시간 기준 판정(H4, H9, burst)은 이 한계 안에서 ✗이며 재검토 조건에 load1 12 이하 재측정을 명시
 - 시간 값은 맥락용. 판정은 건수와 불변식
 
 | run | 내용 | load1 시작 → 끝 | 사용 |
@@ -413,14 +413,14 @@
 
 | ID | 출처 | 유형과 신뢰 판단 | 확인한 내용 | 설정과 규칙에 미친 영향 |
 |---|---|---|---|---|
-| E1 | [Confluent, How to choose the number of topics/partitions](https://www.confluent.io/blog/how-choose-number-topics-partitions-kafka-cluster/) | 공식(벤더 블로그). 저자 Jun Rao, 본문에 Kafka 공동 창시자로 소개. 2015년 글이라 현재 버전과 차이 가능 | consumer 쪽 병렬도는 소비하는 partition 수가 상한. 필요 partition 수는 `max(t/p, t/c)`(t 목표 처리량, p 단일 partition 생산 처리량, c 단일 partition 소비 처리량). consumer 처리량은 애플리케이션 로직 속도에 달려 있어 직접 측정해야 함 | partition 12 유지(변경 0건). thread 3, 6, 12가 모두 12 이하라 partition 배정은 한계가 아닌 구간. c를 이 창에서 saturate로 직접 측정 |
+| E1 | [Confluent, How to choose the number of topics/partitions](https://www.confluent.io/blog/how-choose-number-topics-partitions-kafka-cluster/) | 공식(벤더 블로그). 저자 Jun Rao, 본문에 Kafka 공동 창시자로 소개. 2015년 글이라 현재 버전과 차이 가능 | consumer 쪽 병렬도는 소비하는 partition 수가 상한. 필요 partition 수는 `max(t/p, t/c)`(t 목표 처리량, p 단일 partition 생산 처리량, c 단일 partition 소비 처리량). consumer 처리량은 애플리케이션 로직 속도에 달려 있어 직접 측정 필요 | partition 12 유지(변경 0건). thread 3, 6, 12가 모두 12 이하라 partition 배정은 한계가 아닌 구간. c를 이 창에서 saturate로 직접 측정 |
 | E2 | [Apache Kafka 4.1 consumer configs](https://kafka.apache.org/41/configuration/consumer-configs/) | 공식 | `max.poll.interval.ms` 기본 300000(5분)이며 poll 간격이 넘으면 group이 rebalance. `max.poll.records` 기본 500. `heartbeat.interval.ms`는 `session.timeout.ms`보다 작게, 보통 1/3 이하 | 앱 설정(`max-poll-records` 20, session 10초, heartbeat 3초는 1/3)이 규칙 안이라 변경 0건. record 처리 평균 15~21 ms(2차 패널)이면 20건 poll은 약 0.3~0.4초로 300초의 0.1% 수준(계산) |
 | E3 | [AWS Builder Center, Partitions as the unit-of-parallelism](https://builder.aws.com/content/2duRpIpNka43t1kAKEufVqb79X5/apache-kafka-partitions-as-a-unit-of-parallelism) | 사설. 작성자 Anonymous 표기, 2024-03, 신뢰도 낮은 편이며 E1과 같은 구조의 산식 | `NUM_PARTITIONS = MAX(T/W, T/R)`(W 쓰기, R 읽기 처리량). 측정한 읽기 처리량은 비즈니스 로직 처리를 반영하지 않으므로 재량으로 쓰라고 경고 | saturate를 SMTP 전송과 inbox를 포함한 end-to-end로 측정(비즈니스 로직 포함) |
 | E4 | [Instaclustr, Kafka Parallel Consumer Part 1](https://www.instaclustr.com/blog/kafka-parallel-consumer-part-1) | 사설. 업체 엔지니어 Paul Brebner, 2023-04, 그래프 제시, 재현 코드 직접 확인 0건 | group당 consumer 수는 partition 수가 상한. Little's Law(Concurrency = Throughput x Time)가 consumer 수(동시성), 처리량, record 처리 시간의 관계를 줌 | 필요 thread N = λ x Tc를 계산 항목으로 둠(λ는 알림 130건/s) |
 | E5 | [Zalando, How to set an ideal thread pool size](https://engineering.zalando.com/posts/2019/04/how-to-set-an-ideal-thread-pool-size.html) | 사설. 회사 엔지니어링 블로그, 2019-04 | Brian Goetz 식 `threads = cores x (1 + wait time / service time)`와 Little's law `L = λ x W`로 병렬 worker 수와 목표 처리량의 관계를 계산 | thread를 늘려도 CPU가 먼저 포화하는지 판별하려고 saturate run의 consumer JVM CPU 사용 core 수를 컨테이너 `cpus`(1.0)와 함께 기록 |
 | E6 | [Marc Brooker, Telling Stories About Little's Law](https://brooker.co.za/blog/2018/06/20/littles-law) | 사설. AWS 엔지니어 개인 블로그, 2018, 분산 시스템 분야에서 널리 인용 | 평균 동시성 L = 도착률 λ x 체류 시간 W. 직접 관측이 어려운 capacity를 도착률과 지연에서 추정 | Tc 역산(Tc = thread 수 ÷ μ)과 필요 thread 수 계산의 근거 |
 | E7 | [Channel 기술 블로그, 카프카 파티션 개수 산정식 설계 여정](https://docs.channel.io/tech-blog/ko/articles/teh-kafka-parition-calculation-17439f55) | 사설. 국내 기업 엔지니어링 블로그, 기준값 측정 방법 서술 | `required_partitions = ceil(max(producer_peak / ingress_per_partition, consumer_requirement / egress_per_partition))`, `consumer_requirement = max(avg x (1 + consumer_down_time / catchup_time), peak)`. E1의 식을 리틀의 법칙과 같은 관점으로 해석 | consumer 정지 15초를 60초 안에 따라잡는 데 필요한 처리율 130 x (1 + 15/60) = 162.5건/s를 계산 항목으로 둠(따라잡기 60초는 이 문서의 가정) |
-| E8 | [우아한형제들, 카프카 컨슈머 동적 쓰로틀링 적용 사례](https://techblog.woowahan.com/20156) | 사설. 회사 기술 블로그, 운영 사례 | consumer를 수평 확장해도 의존하는 DB나 API 같은 외부 시스템 부하를 봐야 함. 사례에서 마스터 DB CPU가 80% 이상이 되어 알람이 발생했고, consumer 그룹의 최대 처리량은 외부 시스템 자원 한계가 결정 | thread를 늘려도 같은 account DB와 SMTP를 쓰므로 run마다 PostgreSQL 컨테이너 CPU 사용량을 같이 기록 |
+| E8 | [우아한형제들, 카프카 컨슈머 동적 쓰로틀링 적용 사례](https://techblog.woowahan.com/20156) | 사설. 회사 기술 블로그, 운영 사례 | consumer를 수평 확장해도 의존하는 DB나 API 같은 외부 시스템 부하 확인 필요. 사례에서 마스터 DB CPU가 80% 이상이 되어 알람이 발생했고, consumer 그룹의 최대 처리량은 외부 시스템 자원 한계가 결정 | thread를 늘려도 같은 account DB와 SMTP를 쓰므로 run마다 PostgreSQL 컨테이너 CPU 사용량을 같이 기록 |
 | E9 | [Spring for Apache Kafka, Message Listener Containers](https://docs.spring.io/spring-kafka/reference/kafka/receiving-messages/message-listener-container.html) | 공식 | `container.setConcurrency(3)`이 `KafkaMessageListenerContainer` 인스턴스 3개를 만듦. concurrency가 1보다 크면 static membership의 `group.instance.id`에 `-n` 접미사 추가 | 앱의 `atlas.notification.consumer.concurrency`가 JVM당 thread 수. 총 thread는 JVM 3대 x concurrency(1, 2, 4) |
 | E10 | [Confluent Parallel Consumer README](https://github.com/confluentinc/parallel-consumer) | 공식(Confluent 오픈소스) | partition 수를 늘리지 않고 단일 consumer 안에서 병렬도를 높이는 방식을 소개 | E1, E4의 "partition이 상한"은 기본 Java consumer 기준. 이번 범위(thread 12 이하, partition 12)에서는 미사용, partition 상한에 닿을 때의 후속 대안으로만 기록 |
 | E11 | [Debezium, Reliable Microservices Data Exchange With the Outbox Pattern](https://debezium.io/blog/2019/02/19/reliable-microservices-data-exchange-with-the-outbox-pattern/) | 공식(프로젝트 블로그). CDC 제품 쪽 이해관계 존재 | log 기반 CDC는 "polling 기반 방식과 달리" 낮은 오버헤드로 거의 실시간 이벤트를 캡처 | CDC 쪽 이점 주장이며 수치 제시 0건이라 비교 입력 아님. DB worker polling의 대안 후보로만 기록 |
@@ -682,7 +682,7 @@
 | E33 | [event-driven.io, Outbox, Inbox patterns and delivery guarantees explained](https://event-driven.io/en/outbox_inbox_patterns_and_delivery_guarantees_explained/) | 사설. 저자 Oskar Dudycz(Event Sourcing 도구 Marten 등 기여), 개인 기술 블로그 | 데이터 변경을 메시지 ID 저장과 같은 트랜잭션에서 하면 DB가 연산의 멱등성을 보장 | E31과 같은 방향. 두 DB에 걸친 경우의 설명 확인 0건 |
 
 - 열람 0건: outbox와 별도 소비자 DB의 inbox 설계를 직접 비교한 사설 글(위 3건은 inbox를 consumer 쪽 저장소에 둔다는 일반 설명이며, "원본 DB와 분리하면 무엇이 달라지는가"를 직접 다룬 문장은 확인 0건)
-- 이 구성의 원자성 분석(추론이며 측정으로 확인): 원본 DB의 outbox 행 삭제(relay)와 consumer DB의 inbox 기록은 서로 다른 트랜잭션이라 원자성 0건; 그 사이 틈은 relay가 Kafka 발행 뒤 행 삭제 전에 죽는 창이고 같은 이벤트의 재발행 발생. inbox가 consumer DB에 있어도 `(consumer, eventId)`가 같으면 재전달을 막으므로 이 창의 중복은 inbox가 해결해야 함; T2와 T3의 구조 차이는 inbox와 토큰 쓰기가 같은 트랜잭션이라는 성질을 유지하는 한 없고, 차이가 나려면 inbox와 효과가 서로 다른 DB여야 함(이 변형에서 둘 다 `postgres-c`)
+- 이 구성의 원자성 분석(추론이며 측정으로 확인): 원본 DB의 outbox 행 삭제(relay)와 consumer DB의 inbox 기록은 서로 다른 트랜잭션이라 원자성 0건; 그 사이 틈은 relay가 Kafka 발행 뒤 행 삭제 전에 죽는 창이고 같은 이벤트의 재발행 발생. inbox가 consumer DB에 있어도 `(consumer, eventId)`가 같으면 재전달을 막으므로 이 창의 중복은 inbox가 해결 필요; T2와 T3의 구조 차이는 inbox와 토큰 쓰기가 같은 트랜잭션이라는 성질을 유지하는 한 없고, 차이가 나려면 inbox와 효과가 서로 다른 DB 필요(이 변형에서 둘 다 `postgres-c`)
 
 | 칸 | 가설 | 측정 | 판정 규칙(측정 전 고정) |
 |---|---|---|---|
@@ -830,10 +830,10 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 | ID | 출처 | 유형과 신뢰 판단 | 확인한 내용 | 설정과 규칙에 미친 영향 |
 |---|---|---|---|---|
 | E34 | [Linux kernel, Control Group v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) | 공식(커널 문서). `cpu.stat`의 `usage_usec`와 `nr_throttled`를 직접 확인 | `cpu.stat`는 `usage_usec`, `user_usec`, `system_usec`를 cgroup과 하위 cgroup 안 모든 process에 대해 항상 보고하고, `nr_periods`, `nr_throttled`, `throttled_usec` 등은 cpu controller가 켜졌을 때 fair-class scheduler 대상 process만 집계. 시간 단위는 마이크로초 | JVM CPU 합을 컨테이너 cgroup `usage_usec` 증가분으로 계산하는 현 산식(알림 1,000건당 core-초)의 근거. 증가분 ÷ 창 길이 = 사용 core 수 |
-| E35 | [Linux kernel, CFS Bandwidth Control](https://docs.kernel.org/scheduler/sched-bwc.html) | 공식(커널 문서) | quota를 다 쓰면 그 period의 나머지 동안 thread가 throttle되고 다음 period에 quota가 채워짐. `nr_throttled`는 throttle된 횟수, `nr_periods`는 경과한 period 수. CPU 한계에 걸린 application은 `nr_periods`와 `nr_throttled`가 거의 같아지리라 기대 | run마다 `nr_throttled ÷ nr_periods`(기준 0.05)로 `THROTTLED`를 표기하는 현 규칙의 근거. throttle은 CPU 총량이 아니라 지연 쪽에 영향을 주므로 `THROTTLED` run의 지연 값에 꼬리표를 붙이고 CPU 합은 같은 방식으로 계산 |
-| E36 | [Apache Kafka 4.1, Design: Message Delivery Semantics](https://kafka.apache.org/41/design/design/) | 공식 | producer가 network 오류를 만나면 오류가 commit 전인지 후인지 알 수 없고, 0.11.0.0 이전에는 응답을 못 받으면 재전송 외 선택이 없어 at-least-once가 됨. 0.11.0.0부터 idempotent producer 옵션이 재전송에 따른 log 중복 항목을 차단(producer ID와 sequence number) | relay가 발행 직후 `kill -9`되면 같은 outbox 행이 재발행될 수 있는 근거(relay 쪽 at-least-once). consumer inbox가 이 중복을 걸러야 하므로 T2 `relaykill`의 중복 메일 수가 그 검증. 이 스택의 relay가 idempotent producer를 쓰는지는 이번에 코드 확인 0건 |
+| E35 | [Linux kernel, CFS Bandwidth Control](https://docs.kernel.org/scheduler/sched-bwc.html) | 공식(커널 문서) | quota를 다 쓰면 그 period의 나머지 동안 thread가 throttle되고 다음 period에 quota가 충전. `nr_throttled`는 throttle된 횟수, `nr_periods`는 경과한 period 수. CPU 한계에 걸린 application은 `nr_periods`와 `nr_throttled`가 거의 같아지리라 기대 | run마다 `nr_throttled ÷ nr_periods`(기준 0.05)로 `THROTTLED`를 표기하는 현 규칙의 근거. throttle은 CPU 총량이 아니라 지연 쪽에 영향을 주므로 `THROTTLED` run의 지연 값에 꼬리표를 붙이고 CPU 합은 같은 방식으로 계산 |
+| E36 | [Apache Kafka 4.1, Design: Message Delivery Semantics](https://kafka.apache.org/41/design/design/) | 공식 | producer가 network 오류를 만나면 오류가 commit 전인지 후인지 알 수 없고, 0.11.0.0 이전에는 응답을 못 받으면 재전송 외 선택이 없어 at-least-once로 전환. 0.11.0.0부터 idempotent producer 옵션이 재전송에 따른 log 중복 항목을 차단(producer ID와 sequence number) | relay가 발행 직후 `kill -9`되면 같은 outbox 행이 재발행될 수 있는 근거(relay 쪽 at-least-once). consumer inbox가 이 중복을 걸러야 하므로 T2 `relaykill`의 중복 메일 수가 그 검증. 이 스택의 relay가 idempotent producer를 쓰는지는 이번에 코드 확인 0건 |
 | E37 | [Wikipedia, Rule of three (statistics)](https://en.wikipedia.org/wiki/Rule_of_three_(statistics)) | 사설(백과사전). 문장이 통계 교재 서술과 일치해 산식 확인용으로만 사용 | 사건이 n회 시행에서 0번 나오면 사건률의 95% 신뢰구간은 0에서 3/n. n이 30보다 클 때 좋은 근사. 정확한 경계는 (1 − p)^n = 0.05에서 유도 | 이 문서의 "0건/n의 95% 상한"을 n이 작을 때 정확식 1 − 0.05^(1/n)로 계산: n=1 95.0%, n=2 77.6%, n=3 63.2%. 3/n은 n=1~3에서 과대(3, 1.5, 1.0)라 사용 0건 |
-| E38 | [Georges, Buytaert, Eeckhout, Statistically Rigorous Java Performance Evaluation(OOPSLA 2007)](https://users.elis.ugent.be/~leeckhou/papers/oopsla07-stat.pdf) | 학술 논문(저자 Ghent University). 2007년 자료이고 JVM 버전이 지금과 다르나 통계 방법론은 유효 | JIT 컴파일, thread 스케줄링, GC가 run 간 변동의 원인. 표본 n이 30보다 작으면 Student의 t 분포로 신뢰구간을 계산하고, 두 대안의 구간이 겹치면 차이가 무작위 변동일 가능성을 배제 못 함. best-of 방식보다 평균과 신뢰구간이 낫다는 주장. 측정 방식의 구분에 back-to-back(`aaabbb`)과 interleaved(`ababab`) 포함 | 같은 창 run이 2 이하라 신뢰구간 계산은 하지 않고 모든 run 값을 그대로 표기, 두 값의 차이를 "겹침" 판정 없이 범위로 비교. 한 시점에 한 대안만 몰아 재는 편향을 피하려 off, on, off로 교차(순서 이유) |
+| E38 | [Georges, Buytaert, Eeckhout, Statistically Rigorous Java Performance Evaluation(OOPSLA 2007)](https://users.elis.ugent.be/~leeckhou/papers/oopsla07-stat.pdf) | 학술 논문(저자 Ghent University). 2007년 자료이고 JVM 버전이 지금과 다르나 통계 방법론은 유효 | JIT 컴파일, thread 스케줄링, GC가 run 간 변동의 원인. 표본 n이 30보다 작으면 Student의 t 분포로 신뢰구간을 계산하고, 두 대안의 구간이 겹치면 차이가 무작위 변동일 가능성을 배제 불가. best-of 방식보다 평균과 신뢰구간이 낫다는 주장. 측정 방식의 구분에 back-to-back(`aaabbb`)과 interleaved(`ababab`) 포함 | 같은 창 run이 2 이하라 신뢰구간 계산은 하지 않고 모든 run 값을 그대로 표기, 두 값의 차이를 "겹침" 판정 없이 범위로 비교. 한 시점에 한 대안만 몰아 재는 편향을 피하려 off, on, off로 교차(순서 이유) |
 
 - 열람 0건: 이 스택의 relay의 `enable.idempotence` 사용 여부 코드와 설정 확인(이번 범위 밖, 위 E36의 "확인 0건"), `kafka-1` quota 제거 뒤 broker CPU가 병목에서 벗어난 정도의 외부 근거
 - 충돌: E37은 3/n을 말하나 n이 작을 때 정확식과 크게 다름(E37 자신이 n이 30보다 클 때의 근사라고 적음). 정확식 채택, 3/n 표기 사용 0건
@@ -929,7 +929,7 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 | Q-e T2 relaykill | 중복 메일 0건, 누락 0건, `failed` 0건, p99 0.405초. consumer 알림 lag 최대 32건, 감사 최대 9건 뒤 0 복귀 | "T2 중복 0건(n=1, 0건/1의 95% 상한 95.0%)". T3(4차 2창, 중복 0건)와 같은 0건. consumer `duplicate` 결과의 증가량은 Prometheus 질의 결과가 빈 값이라 측정 0건 |
 | Q-f T2 THROTTLED 대조 | 이번 창 T2 3 run 모두 `THROTTLE_OK`(0.027, 0.028, 0.006), 상위는 application과 consumer | 4차 2창 T2 1 run의 `THROTTLED`(419)는 호스트 시점 영향 쪽 추정(확정 0건). 4차 2창에서 T2 대 T3 CPU 비교(20.6 대 16.1과 12.1)의 방향 확신도 낮음 근거였던 T2 THROTTLED는 이번 창에서 재현 0건 |
 
-- ADR-0169 재검토 조건 판정: 위 Q-c 불충족, Q-d ✗, 지연 동등이라 승격 재논의 조건 불충족. 3차 판정과 같은 방향이며 4차에서 "실행 0건"이던 감사 제외 비교는 이번 창의 n=2(같은 창 DB worker n=1)로 채워짐
+- ADR-0169 재검토 조건 판정: 위 Q-c 불충족, Q-d ✗, 지연 동등이라 승격 재논의 조건 불충족. 3차 판정과 같은 방향이며 4차에서 "실행 0건"이던 감사 제외 비교는 이번 창의 n=2(같은 창 DB worker n=1)로 채움 완료
 - 문서 수정 규칙: (나) 해당. ADR-0169 재검토 표 2행의 "감사 소비를 뺀 비교는 실행 0건" 문구와 D-223의 같은 문구를 측정값으로 교체(D-223 상태 ✗ 변경 0건), (다) 해당 0건(중복 메일 0건)
 - 4차 2창 T2 값과의 차이: T2 peak x 20.6(4차 2창, `THROTTLED`)이 이번 창 10.3~10.7(감사 제외 포함, 감사 포함 10.71)의 약 2배. 같은 앱 이미지와 하네스이나 4차 2창 값은 `kafka-1` 한도와 호스트 load1이 다른 시점이라 요인 분리 0건
 

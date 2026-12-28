@@ -919,7 +919,7 @@
 |---|---|---|
 | 같은 행의 행 락 모드(`pgrowlocks`) | `For Key Share` (xid 862) | `No Key Update` (xid 863) |
 | 대기 중인 문장 | `… FOR UPDATE` | `… FOR UPDATE` |
-| 기다리는 락(`pg_locks`) | `transactionid ShareLock`/ 대상 863/ 허용 안 됨 | `transactionid ShareLock`/ 대상 862/ 허용 안 됨 |
+| 기다리는 락(`pg_locks`) | `transactionid ShareLock`/ 대상 863/ 허용 불가 | `transactionid ShareLock`/ 대상 862/ 허용 불가 |
 | 보유 중인 락 | `transactionid ExclusiveLock` 862/ `payment_refund_operation` `RowShareLock`/ `order_refund_request` `RowExclusiveLock`/ `AccessShareLock` | `transactionid ExclusiveLock` 863/ `payment_refund_operation` `RowShareLock`/ `RowExclusiveLock`/ 새 행 버전의 `tuple AccessExclusiveLock` |
 | 서버 로그 DETAIL | `Process 84 waits for ShareLock on transaction 863; blocked by process 83` | `Process 83 waits for ShareLock on transaction 862; blocked by process 84` |
 
@@ -938,16 +938,16 @@
 
 | # | 결과(수치, n) | 반증 발동 여부 | 해석 |
 |---|---|---|---|
-| 3c-1 | 초과 예약 라운드/라운드: A+B 0/13109, C 2000/2000, B2 1974/2000 | 미발동 | A/B 초과 0건, C는 전 라운드 초과(S1 12000000원/1000000원), B는 재시도 소진 포기 |
+| 3c-1 | 초과 예약 라운드/라운드: A+B 0/13109, C 2000/2000, B2 1974/2000 | 미발동 | A/B 초과 0건, C는 전 라운드 초과(S1 12,000,000원/1,000,000원), B는 재시도 소진 포기 |
 | 3c-2 | hot 16: A 235.7/s, B 82.8/s(0.351), 중단/커밋 8.77, 포기 1534 | 발동(처리량 90% 미만/ `40001` 5% 초과) | 현행 유지, A의 0.351배, 포기 1534건(A 0), 1/4 클라이언트 0.869·0.770 |
 
 ### 부가 관찰 (가설 밖, 같은 시나리오 표)
 
 - 부분 도입(B2): 지급 `request`만 SERIALIZABLE+재시도, 락 없음, 환불은 현행 락+READ COMMITTED
-  - S3 초과 예약 1974/2000(최대 1400000원 대 한도 1000000원), 락 없는 C의 1881/2000과 같은 부류
+  - S3 초과 예약 1974/2000(최대 1,400,000원 대 한도 1,000,000원), 락 없는 C의 1881/2000과 같은 부류
 - SERIALIZABLE은 불변식 관련 경로가 모두 SERIALIZABLE일 때만 보장(PostgreSQL 13.2.3)
   - 환불 쪽 READ COMMITTED 시 읽기-쓰기 의존 미추적)
-- 코드에서 `lockSellerPayouts` 호출 14곳과 바깥 트랜잭션(응용 계층 3개 클래스 `@Transactional` 18개)을 함께 변경해야 함
+- 코드에서 `lockSellerPayouts` 호출 14곳과 바깥 트랜잭션(응용 계층 3개 클래스 `@Transactional` 18개)을 함께 변경 필요
 - 논리 경쟁 없는 own 16에서도 B는 중단: 잠금 안 본표(n=1) 커밋당 2.02회/포기 62건, 구조 칸(잠금 밖, n=1) 2.80회/42건
 - 구조 칸 절제: `findByIdempotencyKey`만 제거 3.33회(개선 없음), `findByIdempotencyKey`+`findBySellerAndPeriod` 제거 0.17회(포기 0건)(각 n=1)
 - pg_locks 표본 SIRead 대상은 전부 페이지/튜플 단위(인덱스 페이지 포함)
@@ -965,10 +965,10 @@
 - B = SERIALIZABLE/ 락 없음/ `40001`/`40P01` 최대 10번 재시도(지연 0~min(2/ 2^n/ 20) ms 무작위)/ 참여 경로 전부 SERIALIZABLE
 - C = READ COMMITTED, 락 미사용(변이 대조, 초과 예약 필수)
 - B2 = 지급 쪽만 SERIALIZABLE+재시도, 락 없음, 환불 쪽 현행(락+READ COMMITTED)(부분 도입)
-- 정확성 시나리오(락 없이/nice 19): S1 = 40 클라이언트가 지급 가능액 1000000원의 30%(300000원) 각각 요청
+- 정확성 시나리오(락 없이/nice 19): S1 = 40 클라이언트가 지급 가능액 1,000,000원의 30%(300,000원) 각각 요청
   - 합 ≤ 1000000이면 3건만 성공
 - S2 = 8 클라이언트 실제 모양(전액 쓸어 담기, 기간 상이), 1건만 성공
-- S3 = 지급 1건(읽기·삽입 사이 `pg_sleep` 2 ms)과 환불 보류 400000원 1건(0~4 ms 무작위 지연) 겹침
+- S3 = 지급 1건(읽기·삽입 사이 `pg_sleep` 2 ms)과 환불 보류 400,000원 1건(0~4 ms 무작위 지연) 겹침
   - 불변식 대기 지급 + `RESERVED` 보류 ≤ 1000,000
 - 처리량 시나리오(측정 잠금 안, 한 번 보유): 같은 판매자(hot) 클라이언트 1/4/16/32, 판매자별 따로(own) 16
 - 각 클라이언트는 닫힌 고리로 100원 예약·커밋, 하네스가 곧바로 취소해 잔액 복원
@@ -1603,4 +1603,4 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 - 계산: 확률 / 상한은 명시 가정으로 재계산(64비트 충돌 기대값, 해시 z)
 - 설계상 제외: 앱 전체 유휴 DB 시간과 나머지 13개 `lockSellerPayouts` 호출 경로 — 이 비교의 측정 대상 밖, 정확성은 `request` / `reserveRefund`만
 - 설계상 제외: 32 클라이언트 낮음, 하이브리드 8, 32, 1 클라이언트 높은 값 — 잠금 8분 제약과 동일 조건 중복, 3c 추가 측정 2차 보유 n=3
-- `설계상 제외`: 페이지별 충돌 그래프와 `40001`의 Spring 예외 타입 — 원인 미확정, 재현 못 함
+- `설계상 제외`: 페이지별 충돌 그래프와 `40001`의 Spring 예외 타입 — 원인 미확정, 재현 불가

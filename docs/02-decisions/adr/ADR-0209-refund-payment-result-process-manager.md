@@ -15,7 +15,7 @@
 
 1. `refund_payment_process` table 추가
    - key `refund_id`, `payment_operation_id`, 목표 `outcome(COMPLETED, FAILED)`, required·completed 비트마스크, lease, attempts, next_attempt_at, last_error_code
-   - outcome은 고정하고 required 단계는 합집합으로 늘리기만 함. claim은 `next_attempt_at <= now`인 PENDING만 잡음
+   - outcome은 고정하고 required 단계는 합집합으로 증가만 허용. claim은 `next_attempt_at <= now`인 PENDING만 잡음
 2. 단계는 `INVENTORY`, `SETTLEMENT`, `FINALIZE`, `RELEASE`, `OWNER_APPLIED`로 분리
    - `INVENTORY`는 주문 잠금 아래 로컬 재고 복원 또는 원격 재입고 staging을 실행
    - 로컬 재고 복원은 `inventory_restoration_effect` idempotency key로 같은 환불·SKU 재실행 효과를 1회로 제한

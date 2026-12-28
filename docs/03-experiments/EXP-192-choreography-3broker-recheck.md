@@ -627,7 +627,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 | 항목 | (c) | (c2) |
 |---|---|---|
 | inbox | 0개 | 소비자마다 `inbox(msg_id, state)`, msg_id는 `saga:이벤트 이름` |
-| 마커와 효과 | 해당 0건 | reserve, release, ledger, notify는 마커 삽입(`ON CONFLICT DO NOTHING`)을 효과와 outbox 기록과 같은 transaction 첫머리에 둠. 충돌이면 commit만 하고 건너뜀 |
+| 마커와 효과 | 해당 0건 | reserve, release, ledger, notify는 마커 삽입(`ON CONFLICT DO NOTHING`)을 효과와 outbox 기록과 같은 transaction 첫머리에 배치. 충돌이면 commit만 하고 생략 |
 | 외부 호출(capture) | 해당 0건 | in-progress 마커 commit, provider 호출(provider는 Request-Id 멱등), 로컬 기록과 outbox와 같은 transaction에서 `DONE` |
 | notify | 호출마다 카운터 증가, 자연 키 0건 | `notify_key(saga_id, step)` 고유 키를 먼저 삽입, 충돌이면 효과 0건 |
 | partition key | orderId | orderId |

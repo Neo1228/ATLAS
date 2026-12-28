@@ -170,7 +170,7 @@
 - Redis 복제 일관성의 공식 한계: Redis Sentinel 공식 문서 "Sentinel + Redis distributed system does not guarantee that acknowledged writes are retained during failures, since Redis uses asynchronous replication."([Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/), 2026-12-13 열람)
   - 영향: failover 뒤 gate 수량이 되돌아갈 수 있는 구간 발생
   - TTL 5초 재충전: 구간을 줄이나 제거 0건
-- fail-closed 기본값의 가용성 리스크: Redis 오류 시 503을 반환하므로 정본이 아닌 Redis가 주문 가용성의 의존성이 됨. 정본 경로(location PostgreSQL)는 살아 있어도 gate 장애가 곧 주문 거절
+- fail-closed 기본값의 가용성 리스크: Redis 오류 시 503을 반환하므로 정본이 아닌 Redis가 주문 가용성의 의존성으로 전환. 정본 경로(location PostgreSQL)는 살아 있어도 gate 장애가 곧 주문 거절
   - EXP-163(ADR-0144): failover 구간 fail-closed 443건, 명시적 fail-open 442건
   - Sentinel 도입은 이 의존성을 없애지 않고 교체 시간을 줄일 뿐
 - 재검토 조건 수치 갱신(규칙 밖 판단: 측정 0건, 판단 기준 제안)

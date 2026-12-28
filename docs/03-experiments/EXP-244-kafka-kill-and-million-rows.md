@@ -7,7 +7,7 @@
 
 ## 변경
 
-- `FlywayRollbackReapplyIntegrationTest.rollbackReapplyKeepsManyLedgerRows`가 환경 변수 `ATLAS_ROLLBACK_JOURNALS`로 journal 수를 받게 함. 기본값은 50,000(entry 100,000), 100만 entry 실행은 500,000으로 지정
+- `FlywayRollbackReapplyIntegrationTest.rollbackReapplyKeepsManyLedgerRows`가 환경 변수 `ATLAS_ROLLBACK_JOURNALS`로 journal 수를 받도록 설정. 기본값은 50,000(entry 100,000), 100만 entry 실행은 500,000으로 지정
 - `load-tests/paypal-real-load/load-flow.mjs`와 `run-local.sh`에 `KAFKA_KILL=1` 추가: 정지 집합 컨테이너를 `docker stop -t 0` 대신 `docker kill`로 정지하고 같은 시점에 `docker start`로 다시 띄움. fault 이벤트 이름은 `fault:broker-killed`와 `fault:broker-started`, `brokerFault` 값은 `kill`
 - `KAFKA_KILL=1`은 `KAFKA_BROKERS=3`에서만 허용
 

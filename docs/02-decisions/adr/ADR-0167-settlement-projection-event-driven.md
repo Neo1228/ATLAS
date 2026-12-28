@@ -103,7 +103,7 @@
 - 켠 경우 새 신호: `atlas.settlement.entry.event.relay.lag_events`, `stalled_seconds`, `unevented_entries`, 투영 쪽 `atlas.settlement.projection.lag`, `checksum.drift`
 - 알려진 한계
   - 장기 트랜잭션이 xmin horizon을 붙잡으면 relay가 멈춤(ADR-0067과 같은 비용)
-  - 항목 단위 투영 표(`settlement_projection_entry`)는 원장과 같은 행 수로 자라(연 12.6억 건 가정) 투영 DB 용량이 원장과 같은 규모가 됨. 보관 전략 미결정
+  - 항목 단위 투영 표(`settlement_projection_entry`)는 원장과 같은 행 수로 자라(연 12.6억 건 가정) 투영 DB 용량이 원장과 같은 규모로 증가. 보관 전략 미결정
   - backfill은 이벤트 경로 밖의 일회성 `COPY`
 
 ## 롤백

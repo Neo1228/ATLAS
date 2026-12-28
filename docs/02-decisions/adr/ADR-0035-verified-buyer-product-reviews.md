@@ -15,7 +15,7 @@
 ## 결정
 
 1. **서버가 자격을 확인**
-   - 인증된 JWT account가 buyerRef를 소유해야 함
+   - 인증된 JWT account가 buyerRef를 소유 필요
    - 요청은 productId/rating/body만 제공, buyer identity, order ownership, delivery status 지정 불가
 2. **배송된 상품만 review 허용**
    - Order 모듈 public service 조회: `purchase_order.buyer_ref`, `order_item.product_id`, `order_shipment_item`, `order_shipment.status = DELIVERED`

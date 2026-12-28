@@ -31,7 +31,7 @@
    - 이벤트 hash에 `orderId`와 전환 가치 포함. 일치 항목 0건 또는 금액 합산 long 범위 초과 시 전환 거절
    - `/stats` 응답에 `conversionValueMicros`와 `roas = conversionValueMicros / spendMicros` 추가. 지출 0이면 ROAS 0
 4. **인프라와 경계**
-   - Redis는 기존 `GlobalConcurrencyGate`와 같은 Lettuce + Lua + breaker 패턴을 사용하고 `atlas-application/provider/ad`에 둠. `atlas-ad`는 `AdFrequencyCap` 서비스 계약에만 의존
+   - Redis는 기존 `GlobalConcurrencyGate`와 같은 Lettuce + Lua + breaker 패턴을 사용하고 `atlas-application/provider/ad`에 배치. `atlas-ad`는 `AdFrequencyCap` 서비스 계약에만 의존
    - PostgreSQL 예산 샤드와 기존 이벤트/원장 정본은 유지. Kafka 이벤트 비동기화는 현재 동기 전환 검증 정합성이 우선이라 보류
    - Prebid Server 같은 오픈소스 bidder는 header bidding 다중 수요처 지향이라 단일 publisher retail media 범위에 부적합. 현재 OpenRTB 부분집합과 자체 auction을 유지
 
@@ -42,7 +42,7 @@
 | Token bucket으로 pacing | 버스트 제어 유연 | 별도 상태 저장소와 동기화 필요. DB 샤드 조건부 UPDATE로 합계 한도, 원자성 유지 가능 |
 | DB 테이블로 빈도 제한 | PostgreSQL 정본 일원화 | 입찰마다 행 잠금, upsert 경합 발생. Redis 기존 패턴 재사용 대비 확장성 저하 |
 | 고정 창 Redis INCR | 연산 단순 | 창 경계에서 두 배 버스트 허용. sorted set sliding window 사용 |
-| 입찰 시점에 빈도 슬롯 영구 소비 | 구현 단순 | 패배, 만료 입찰이 사용자 빈도를 소모해 실제 노출을 줄임. 해제 경로 둠 |
+| 입찰 시점에 빈도 슬롯 영구 소비 | 구현 단순 | 패배, 만료 입찰이 사용자 빈도를 소모해 실제 노출 감소. 해제 경로 마련 |
 | 체크아웃/주문으로 clickId 전파 | 귀속 정밀도 우수 | 주문, 결제 계약과 migration 범위가 커서 이번 전환 가치 귀속과 분리. 후속 과제 |
 
 ## 외부 사례 참고

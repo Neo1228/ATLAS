@@ -19,7 +19,7 @@
    - 중복 제거: `event_inbox` `(consumer, event_id)` 유일 제약. 알림 `eventId`는 `accountId:purpose:requestedAt(마이크로초)`라 같은 outbox 행의 재전송도 같은 값
    - 실패 경로: 재시도 3회(처음 포함, backoff 1초에서 두 배, 상한 10초), 재시도해도 같은 실패(깨진 payload, 없는 계정, 모르는 schemaVersion)는 즉시 `<topic>.dlq`, 다른 consumer 처리 중인 이벤트(inbox 임대 30초)는 2초 간격 대기
    - 감사: `domain_audit_event`를 ADR-0067과 같은 xmin 안전 cursor로 relay(`domain_audit_event_relay_cursor`, V42). 감사 consumer의 효과는 inbox 기록
-   - JVM 역할 분리: 앱 JVM은 relay, consumer JVM은 consumer. relay를 켠 JVM은 `atlas.account.notification.worker.enabled=false`로 DB worker를 꺼 같은 행을 둘이 가져가지 않게 함
+   - JVM 역할 분리: 앱 JVM은 relay, consumer JVM은 consumer. relay를 켠 JVM은 `atlas.account.notification.worker.enabled=false`로 DB worker를 꺼 같은 행을 둘이 가져가는 것 방지
 4. **새 Gradle 모듈과 별도 DB 만들지 않음**: consumer가 토큰 발급(`account_action_token`)과 계정 상태 확인에 account 표를 쓰므로 DB를 가르면 분산 transaction이 필요. ADR-0163 C1(데이터 소유권 분리) 부재가 그대로. 새 표 2개는 `app platform`으로 manifest에 등록
 5. **ADR-0067 조건 1 재검토 결과: 불성립**. 알림 consumer는 같은 PostgreSQL을 사용하는 같은 도메인 데이터를 다룸
 

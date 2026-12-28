@@ -208,8 +208,8 @@
 | --- | --- | --- | --- | --- | --- |
 | 전액, `Prefer: return=representation` | 4 | 422 `AUTHORIZATION_VOIDED` | `VOIDED` | 0 | 422 `AUTHORIZATION_VOIDED` 4/4 |
 | 부분 0.50, `final_capture=false` | 4 | 422 `AUTHORIZATION_VOIDED` | `VOIDED` | 0 | 422 4/4 |
-| 전액, `Prefer` 부재 | 4 | 422 `AUTHORIZATION_VOIDED` | `VOIDED` | 0 | 재전송 안 함 |
-| 빈 본문 | 4 | 422 `AUTHORIZATION_VOIDED` | `VOIDED` | 0 | 재전송 안 함 |
+| 전액, `Prefer` 부재 | 4 | 422 `AUTHORIZATION_VOIDED` | `VOIDED` | 0 | 재전송 미수행 |
+| 빈 본문 | 4 | 422 `AUTHORIZATION_VOIDED` | `VOIDED` | 0 | 재전송 미수행 |
 
 - 16건 모두 규칙대로, 오류 본문 키 집합은 `debug_id, details, links, message, name`
 - 이슈 설명: "Authorization has been voided."

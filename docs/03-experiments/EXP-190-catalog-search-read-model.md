@@ -493,7 +493,7 @@
 
 - 게이트: `run-gate.sh`의 pre, warmup, gate, end; 스택 기동 전 호스트 load1 4.65, `guard` 종료코드 0, 스택 유휴 CPU 합 3.8~21.8%(기준 25% 미만); 호스트와 VM load1은 기록만이고 run 표의 `호스트/VM` 열에 표기
 - THROTTLED: 거의 모든 run에서 비율 0.05 초과; C100 후보 C run은 Kafka broker(cpus 0.75) 비율 0.15~0.17, 후보 B, A와 burst는 PostgreSQL 또는 OpenSearch 컨테이너가 최상위(비율 0.29~0.44); 값은 CPU 한도 안에서 잰 결과이고 throttle 없는 값과 비교 불가
-- 규칙 밖 판단(이슈 성공 기준과의 차이): 이슈는 시작 load1 8 미만을 요구하지만 교정된 게이트는 호스트 load1을 기록만 함. b100-2(호스트 10.13), a100-1(8.33)은 8 이상이었고 결과가 모두 p95 수 초로 H2 ✗ 방향과 같아 판정 영향 작음으로 추정
+- 규칙 밖 판단(이슈 성공 기준과의 차이): 이슈는 시작 load1 8 미만을 요구하지만 교정된 게이트는 호스트 load1을 기록만 수행. b100-2(호스트 10.13), a100-1(8.33)은 8 이상이었고 결과가 모두 p95 수 초로 H2 ✗ 방향과 같아 판정 영향 작음으로 추정
 - 폐기 run 1세트: 첫 C100 3회(p95 7.0, 6.4, 5.2 ms)는 후보 C 색인이 핫셋 1,000건뿐인 상태에서 돈 run이라 폐기. 원인은 하네스 결함(아래 "하네스 수정")
 - 폐기 run 1건: 첫 C100 1회차(p95 7.7 ms)는 내 셸 스크립트의 `wait`가 하트비트 하위 프로세스를 기다려 `run-gate.sh end`가 16분 늦게 실행돼 폐기
 - 하네스 수정: `rerun-lib.sh`의 `scan_fill`이 빈 저장소에 후보를 올릴 때 워밍업을 건너뛰고(`EVB_SKIP_WARMUP`) 스캔 뒤 채워진 저장소로 워밍업; 이전에는 빈 OpenSearch 워밍업이 `UNSTABLE`(range 0.350)로 실패해 `scan_fill`의 C 스캔 0건 종료; 수정 뒤 C 스캔과 워밍업 `STABLE`(range 0.068)
@@ -679,7 +679,7 @@
 | E6 | 공식 | [Elasticsearch similarity](https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity), [OpenSearch similarity](https://docs.opensearch.org/latest/field-types/mapping-parameters/similarity/) | BM25가 기본(k1 1.2, b 0.75)이며 짧은 필드(이름)에 유리하다고 문서화, `boolean`은 "상수 점수 1 또는 0, 일치 여부만 볼 때 사용" | 제품 문서 | A의 점수(겹침 수 가중합)는 IDF와 길이 정규화가 없으므로 C1은 `boolean` 유사도로 일치 수를 세어 같은 구조로 맞춤 |
 | E7 | 공식 | [Elastic Practical BM25 Part 2](https://www.elastic.co/blog/practical-bm25-part-2-the-bm25-algorithm-and-its-variables) | 필드 길이는 term 수 기준, 평균보다 긴 필드의 점수는 내려가고 짧으면 올라감 | 제품 개발사 블로그 | ngram은 토큰 수가 글자 수에 비례하므로 설명이 긴 상품의 BM25 점수가 눌림, 현행 C 순위가 A의 "이름이 짧은 상품 우선"과 다른 방향일 가설(C0 재현에서 확인) |
 | E8 | 공식 | [Elastic Nori 소개](https://www.elastic.co/blog/nori-the-official-elasticsearch-plugin-for-korean-language-analysis), [nori_tokenizer](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-nori-tokenizer) | 6.4부터 공식 plugin `analysis-nori`, `decompound_mode`는 `none`, `discard`(기본), `mixed`(원형 유지) | 제품 문서와 제작자 글 | C2의 토크나이저는 `mixed`(복합명사 원형과 분해형 모두 색인) |
-| E9 | 공식 | [Lucene `KoreanPartOfSpeechStopFilter` 소스](https://raw.githubusercontent.com/apache/lucene/main/lucene/analysis/nori/src/java/org/apache/lucene/analysis/ko/KoreanPartOfSpeechStopFilter.java), [nori_part_of_speech](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-nori-speech) | 기본 제거 품사에 조사(`JKS`~`JX`)와 어미(`EP`, `EF`, `EC`, `ETN`, `ETM`)가 있고, 접두사 `XPN`도 기본 제거되어 "비급여"가 "급여"가 됨 | 소스 직접 확인 | nori는 A의 `catalog_search_terms`(조사 제거)와 같은 효과를 분석기 안에서 제공, 접두사 손실은 한계로 기록(C2 기본 stoptags 유지) |
+| E9 | 공식 | [Lucene `KoreanPartOfSpeechStopFilter` 소스](https://raw.githubusercontent.com/apache/lucene/main/lucene/analysis/nori/src/java/org/apache/lucene/analysis/ko/KoreanPartOfSpeechStopFilter.java), [nori_part_of_speech](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-nori-speech) | 기본 제거 품사에 조사(`JKS`~`JX`)와 어미(`EP`, `EF`, `EC`, `ETN`, `ETM`)가 있고, 접두사 `XPN`도 기본 제거되어 "비급여"가 "급여"로 전환 | 소스 직접 확인 | nori는 A의 `catalog_search_terms`(조사 제거)와 같은 효과를 분석기 안에서 제공, 접두사 손실은 한계로 기록(C2 기본 stoptags 유지) |
 | E10 | 공식 | [OpenSearch additional plugins](https://docs.opensearch.org/latest/install-and-configure/additional-plugins/index/) | `analysis-nori`: 추가 plugin 목록에 수록. 이 저장소의 `opensearchproject/opensearch:2.19.1` 이미지 `plugins` 디렉터리 목록 직접 확인: 포함 0건 | 문서와 직접 확인 | C2에는 `opensearch-plugin install analysis-nori`를 얹은 파생 이미지가 필요(운영 이미지 변경 비용), 하네스는 `opensearch-nori.Dockerfile` |
 | E11 | 공식 | [PostgreSQL pg_trgm](https://www.postgresql.org/docs/current/pgtrgm.html) | 비단어 문자를 무시하고 단어 앞에 공백 2개, 뒤에 1개를 붙여 trigram 추출, `similarity`는 0~1 | 제품 문서 | 현행 A는 pg_trgm이 아니라 V14 함수(한글 2-gram, 영숫자 3-gram, 앞뒤 공백 1개). V14 주석이 C ctype에서 pg_trgm이 한글을 버린다고 기록. "trigram similarity와 BM25의 차이"가 아니라 "겹침 수 가중합과 BM25의 차이"가 실제 대조 |
 
@@ -808,7 +808,7 @@
 | 보조 기준(동치) 충족 | M-free의 집합 일치율 ≥ 0.9 **그리고** M-ov5 ≥ 0.8. 이슈가 예시한 값이며 외부 근거 없는 관례 값(규칙 밖 판단). 64건 전체 값도 함께 기록 |
 | 전환 재검토 조건 2 충족 | C1, C2 중 하나라도 주 기준 충족 |
 | 선택 | 주 기준을 충족한 후보가 둘이면 (1) 보조 기준도 충족한 후보, (2) 플러그인이 필요 없는 후보(C1), (3) nDCG@5가 높은 후보 순 |
-| 충족 후보 0개 | "분석기 비동치 한계"를 ADR-0168에 확정하고 조건 2는 미충족으로 둠 |
+| 충족 후보 0개 | "분석기 비동치 한계"를 ADR-0168에 확정하고 조건 2는 미충족으로 유지 |
 | P1 검증 | P1이 A와 64건 중 1건이라도 순서까지 다르면 하네스 결함으로 보고 M-free와 질의별 비교를 실행 0건으로 처리(P1 값은 결함 원인 기록으로만) |
 | 문서 연동 | 조건 2 충족이면 ADR-0168 결정 5와 D-222를 수정. 충족 없음이면 ADR-0168 결정 5만 한계 확정으로 갱신하고 D-222 판정 변경 0건(이미 "나머지 조건 유지") |
 
@@ -1098,7 +1098,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 | K3000(후보 3,000행 절단) | 32.2 | 105.2 | 41.8 | 1,844 | 50/64 | 50/64 | 2.09 |
 
 - 측정 조건: 창 B-3a 2차 시도의 같은 스택, 시작 호스트 load1 8.97, 끝 5.86, 값은 `EXPLAIN (ANALYZE, BUFFERS)` 실행 시간이라 앱과 네트워크 시간 제외, 계측 비용 포함
-- ρ = 100건/s × 평균 실행 시간 ÷ 2 CPU(계산): 모든 변형이 1 이상이라 서버 2 vCPU 한 대는 100건/s를 이론상 감당 못 함. 질의 p95만으로도 S 261.1 ms, S1 260.4 ms로 100 ms 초과
+- ρ = 100건/s × 평균 실행 시간 ÷ 2 CPU(계산): 모든 변형이 1 이상이라 서버 2 vCPU 한 대는 100건/s를 이론상 감당 불가. 질의 p95만으로도 S 261.1 ms, S1 260.4 ms로 100 ms 초과
 - A-S 결과 동일성: S1은 순서까지 64/64 일치(사전 등록 "결과 동일" 충족), 속도비 S/S1 1.04배로 이득 4%, 원인 분리 run 0건. 근사 변형 K1000, K3000은 속도비 2.39배, 1.71배이나 일치 38/64, 50/64라 결과가 바뀜(사전 등록 기각 기준)
 - 관련도 통합 시험(`ProductSearchRelevanceIntegrationTest`, 원래 식 대조): 실행 결과는 아래 "검증 상태"
 
@@ -1453,8 +1453,8 @@ E = SPLIT 쓰기 p95 중앙값 10.7 − W0 중앙값 7.6 = 3.1 ms(W0 대비 1.41
 |---|---|---:|---|---|---|
 | REFRESH(5s) | 7.0, 7.4 | 7.2 | 3.5 ms, 113% | ≥ 50% E, 모든 run ≤ SPLIT 최솟값 8.8 | 원인 후보 |
 | TRANSLOG(`async`) | 7.8, 7.1 | 7.45 | 3.2 ms, 105% | 같은 규칙 | 원인 후보 |
-| LATER(워밍 3쌍) | 8.6, 7.9 | 8.25 | 2.4 ms, 79% | 같은 규칙 | 원인 후보 = **시간 효과와 분리 안 됨** |
-| UNSPLIT | 7.8, 8.9 | 8.35 | 2.3 ms, 76% | 8.9 > SPLIT 최솟값 8.8 | 분리 안 됨 |
+| LATER(워밍 3쌍) | 8.6, 7.9 | 8.25 | 2.4 ms, 79% | 같은 규칙 | 원인 후보 = **시간 효과와 분리 불가** |
+| UNSPLIT | 7.8, 8.9 | 8.35 | 2.3 ms, 76% | 8.9 > SPLIT 최솟값 8.8 | 분리 불가 |
 
 - 계산 출처: `summarize-split.py`의 출력(`$EVB_OUT/summary.txt`)이고 표의 "SPLIT 대비 낮음"은 SPLIT 중앙값 10.7 ms에서 칸 중앙값을 뺀 값
 - 시간 효과 규칙 적용: LATER(설정을 기본으로 되돌리고 워밍 3쌍 더)도 원인 후보 기준을 만족하므로, REFRESH와 TRANSLOG의 낮은 값을 설정 변경 효과로 단독 확정 불가. 세 칸 모두 SPLIT보다 뒤에 실행된 시간 순서 칸
@@ -1543,7 +1543,7 @@ E = SPLIT 쓰기 p95 중앙값 10.7 − W0 중앙값 7.6 = 3.1 ms(W0 대비 1.41
 | 후보 C는 검색 p95 100 ms 안이나 쓰기 10% 규칙은 미충족 | C 2~5회차 검색 p95 19.5~60.5 ms, 쓰기 p95 8.6~34.3 ms 대 W0 5.8~6.5 ms | 중(5 run, 요인 분리 0건) |
 | 검색 전용 JVM 분리(SPLIT)는 쓰기 p95 기준과 검색 1회차 p95 모두 미통과 | SPLIT 쓰기 p95 10.7, 8.8, 11.2 ms 대 기준 8.4 ms, 검색 1회차 292.5 ms(이후 10 run 19.5~55.1 ms) | 중(한 창, 3 run) |
 | JVM 분리 자체의 쓰기 p95 효과는 관측 0.1 ms | LATER(`search-os`) 8.25 대 UNSPLIT(`indexer-os`) 8.35 ms(규칙 밖 비교, 각 n=2) | 하(n=2, 시간 위치 교란) |
-| refresh 5초, translog `async`, 워밍업 시간은 서로 분리 안 됨 | REFRESH 7.2, TRANSLOG 7.45, LATER 8.25 ms 모두 SPLIT 10.7 ms보다 낮고 SPLIT보다 뒤에 실행 | 하(n=2, 순서 교란) |
+| refresh 5초, translog `async`, 워밍업 시간은 서로 분리 불가 | REFRESH 7.2, TRANSLOG 7.45, LATER 8.25 ms 모두 SPLIT 10.7 ms보다 낮고 SPLIT보다 뒤에 실행 | 하(n=2, 순서 교란) |
 | 검색 100건/s는 쓰기 p95를 검색 0건/s(W1)보다 1.3~2.5 ms 올림 | W1 5.9 ms 대 검색 있는 칸 7.2~8.35 ms(SPLIT 10.7 ms) | 하(규칙 밖 비교, n=2, 호스트 CPU 경합과 일치하나 분리 run 0건) |
 
 ## 재현

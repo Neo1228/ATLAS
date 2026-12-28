@@ -69,7 +69,7 @@
 
 - (a) 캠페인 queue
   - hoarder가 여전히 재고의 80% 점유
-  - Seller가 SKU마다 미리 상품 `ONLINE_STORE` 채널(상품 단위)을 끄고 Campaign을 열어야 함
+  - Seller가 SKU마다 미리 상품 `ONLINE_STORE` 채널(상품 단위)을 끄고 Campaign 개설 필요
   - 구매자 흐름이 queue로 전환, ticket당 1개
   - 자동 이전: cart checkout이 그 SKU를 거절하고 ticket을 요구하는 새 코드 요구
 - (c) 계정 나이, 이메일 확인 관문

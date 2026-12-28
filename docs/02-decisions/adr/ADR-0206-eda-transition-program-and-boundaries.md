@@ -51,7 +51,7 @@
 | 조건 | 결정 |
 |---|---|
 | 경계가 자기 table만 쓰고 공유 transaction 0건 | 독립 JVM과 DB를 바로 늘리지 않고 배포, 장애 격리, 부하, 데이터량을 먼저 측정 |
-| 다른 경계 table을 직접 SQL로 읽거나 씀 | 소유 context 공개 계약으로 이동 또는 공동 경계로 재분류. 교차 소유 SQL이 남으면 cutover 금지 |
+| 다른 경계 table을 직접 SQL로 읽거나 쓰는 경우 | 소유 context 공개 계약으로 이동 또는 공동 경계로 재분류. 교차 소유 SQL이 남으면 cutover 금지 |
 | 같은 transaction에서 다른 모듈 service 호출 | P2와 P3 전환 대상으로 기록. 공유 transaction 0 전에는 해당 경계의 Kafka 기본 경로 승격 금지 |
 | shadow 불일치, 중복, 역전, DLQ, rebalance 시험 실패 | 해당 경로 승격과 cutover 중단. 원인 수정과 shadow 재실행 뒤 재개 |
 | 물리 분리 비용이 측정 이득보다 크거나 운영 인력이 부족 | schema와 role 분리 또는 통합 유지. 재검토 조건과 수치 기록 |
