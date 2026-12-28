@@ -45,7 +45,7 @@
 실행 명령:
 
 ```sh
-DOCKER_HOST=unix:///Users/mz01-juwannam/.colima/default/docker.sock \
+DOCKER_HOST=unix://$HOME/.colima/default/docker.sock \
 TESTCONTAINERS_RYUK_DISABLED=true \
 JAVA_HOME=/opt/homebrew/opt/openjdk@25 \
 ./gradlew :Atlas-application:test \

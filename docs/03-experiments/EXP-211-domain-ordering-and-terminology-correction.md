@@ -67,7 +67,7 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-catalog:test \
 
 - 통합 시나리오: 요청 후 clock을 31분 진행해 outbox worker가 메일을 보내고, 그 링크로 `resetPassword`가 끝까지 성공하는지 확인
 - before 재현: 31분 뒤 `expires_at`이 이미 지나 `resetPassword`가 `invalidActionToken`으로 실패; after는 발급 시각 기준 만료로 성공
-- 로컬 Docker(Colima)에서 `AccountNotificationOutboxIntegrationTest`를 실행해 31분 지연 메일 링크의 `resetPassword` 성공과 오래된 이벤트 skip 확인; 실행 명령: `DOCKER_HOST=unix:///Users/mz01-juwannam/.colima/default/docker.sock TESTCONTAINERS_RYUK_DISABLED=true JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-application:test --tests 'com.atlas.account.AccountNotificationOutboxIntegrationTest'`
+- 로컬 Docker(Colima)에서 `AccountNotificationOutboxIntegrationTest`를 실행해 31분 지연 메일 링크의 `resetPassword` 성공과 오래된 이벤트 skip 확인; 실행 명령: `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_RYUK_DISABLED=true JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-application:test --tests 'com.atlas.account.AccountNotificationOutboxIntegrationTest'`
 
 ## 변경 증거
 
